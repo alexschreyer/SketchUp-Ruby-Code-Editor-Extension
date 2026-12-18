@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Web Dialog</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/@trimble-oss/modus-bootstrap@2.0.10/dist/css/modus-bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.65.7/codemirror.min.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.65.7/theme/darcula.min.css" integrity="sha512-kqCOYFDdyQF4JM8RddA6rMBi9oaLdR0aEACdB95Xl1EgaBhaXMIe8T4uxmPitfq4qRmHqo+nBU2d1l+M4zUx1g==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.65.7/theme/eclipse.min.css" integrity="sha512-Gv0sGKOVrQcQjUHL+xd9Bpq5AvLKbcQMb8s4J1//caCLxqvj00CLJMzJlqnTHTCQbKFRpPHqzXteq6dSMs7PEw==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.65.7/theme/material.min.css" integrity="sha512-jA21084nir3cN96YuzJ1DbtDn30kxhxqQToAzCEGZcuRAswWfYirpUu8HVm8wRNoWDCYtA4iavd2Rb1bQSLv7g==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.65.7/theme/monokai.min.css" integrity="sha512-R6PH4vSzF2Yxjdvb2p2FA06yWul+U0PDDav4b/od/oXf9Iw37zl10plvwOXelrjV2Ai7Eo3vyHeyFUjhXdBCVQ==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+
+    <style>
+      /* Custom styles for the web dialog layout */
+      #console {
+        background-color: #1e1e1e;
+        color: #fff;
+        height: 0;
+        max-height: 80vh;
+        overflow-y: auto;
+        margin-top: 0;
+        padding: 0 10px;
+        font-family: monospace;
+        font-size: 0.9rem;
+        border-top: 1px solid #4a4a4a;
+        transition: height 0.3s ease-in-out, padding 0.3s ease-in-out;
+        min-height: 0;
+        overflow: hidden;
+      }
+      #console.visible {
+        height: 20%;
+        padding-top: 10px;
+        padding-bottom: 10px;
+      }
+
+      .CodeMirror {
+        height: 80%;
+        width: 100%;
+        transition: height 0.3s ease-in-out;
+      }
+      .CodeMirror.console-visible {
+        height: 60%;
+      }
+
+      .full-height {
+        height: 100vh;
+      }
+      .container-fluid {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+      #button-container {
+        margin-top: 10px;
+        display: flex;
+        justify-content: space-between; /* Push items to the edges */
+        align-items: center; /* Vertically center items */
+      }
+      #button-container .btn {
+        margin-right: 0;
+        margin-left: 0;
+      }
+
+      /* Styles for the menu bar */
+      .navbar {
+        background-color: #343a40; /* Dark background */
+        color: white;
+        border-bottom: 1px solid #4a5568;
+        padding-left: 0; /* Remove default padding-left */
+        width: 100%;
+      }
+      .navbar-brand {
+        color: white !important;
+      }
+      .navbar-nav .nav-link {
+        color: white !important;
+      }
+      .navbar-nav .nav-link:hover {
+        background-color: #4a5568; /* Slightly lighter on hover */
+        border-radius: 0.25rem;
+      }
+      .dropdown-menu {
+        background-color: #343a40; /* Dark background for dropdown */
+        border: 1px solid #4a5568;
+      }
+      .dropdown-item {
+        color: white;
+      }
+      .dropdown-item:hover,
+      .dropdown-item.active {
+        background-color: #4a5568 !important; /* Lighter on hover/active */
+        color: white !important;
+      }
+      .dropdown-divider {
+        border-top: 1px solid #4a5568;
+      }
+      .navbar-nav {
+        margin-left: 0; /* Remove default margin */
+      }
+      .navbar-nav .nav-item {
+        margin-right: 10px; /* Add spacing between items if needed */
+      }
+      #filename-container {
+        color: white;
+        margin-right: auto;
+        margin-left: 0;
+      }
+      #extension-info {
+        font-size: 0.7rem;
+        color: #888;
+        text-align: right;
+        margin-top: 0.5rem;
+      }
+
+    </style>
+  </head>
+  <body class="full-height">
+    <div class="container-fluid m-0 p-0">
+      <nav class="navbar navbar-expand-sm navbar-blue m-0 p-0">
+        <div class="">
+          <button
+            class="navbar-toggler"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#navbarNavDropdown"
+            aria-controls="navbarNavDropdown"
+            aria-expanded="false"
+            aria-label="Toggle navigation"
+          >
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="collapse navbar-collapse" id="navbarNavDropdown">
+            <ul class="navbar-nav ms-2">
+              <span class="navbar-brand fw-bold">RCE</span>
+              <li class="nav-item dropdown">
+                <a
+                  class="nav-link dropdown-toggle"
+                  href="#"
+                  id="fileDropdown"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                >
+                  File
+                </a>
+                <ul class="dropdown-menu" aria-labelledby="fileDropdown">
+                  <li><a class="dropdown-item" href="#">New</a></li>
+                  <li><a class="dropdown-item" href="#">Open...</a></li>
+                  <li><a class="dropdown-item" href="#">Open Recent</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Save</a></li>
+                  <li><a class="dropdown-item" href="#">Save As...</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Print Code</a></li>                  
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Exit</a></li>
+                </ul>
+              </li>
+              <li class="nav-item dropdown">
+                <a
+                  class="nav-link dropdown-toggle"
+                  href="#"
+                  id="editDropdown"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                >
+                  Edit
+                </a>
+                <ul class="dropdown-menu" aria-labelledby="editDropdown">
+                  <li><a class="dropdown-item" href="#">Undo</a></li>
+                  <li><a class="dropdown-item" href="#">Redo</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Cut</a></li>
+                  <li><a class="dropdown-item" href="#">Copy</a></li>
+                  <li><a class="dropdown-item" href="#">Paste</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Find</a></li>
+                  <li><a class="dropdown-item" href="#">Find Next</a></li>
+                  <li><a class="dropdown-item" href="#">Find Previous</a></li>
+                  <li><a class="dropdown-item" href="#">Replace</a></li>
+                  <li><a class="dropdown-item" href="#">Replace All</a></li>
+                  <li><a class="dropdown-item" href="#">Clear Search</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Edit Default Code</a></li>
+                </ul>
+              </li>
+              <li class="nav-item dropdown">
+                <a
+                  class="nav-link dropdown-toggle"
+                  href="#"
+                  id="runDropdown"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                >
+                  Run
+                </a>
+                <ul class="dropdown-menu" aria-labelledby="runDropdown">
+                  <li><a class="dropdown-item" href="#">Run</a></li>
+                  <li><a class="dropdown-item" href="#">Undo</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#">Run (Load) File</a></li>
+                </ul>
+              </li>
+              <li class="nav-item dropdown">
+                <a
+                  class="nav-link dropdown-toggle"
+                  href="#"
+                  id="selectionDropdown"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                >
+                  SU Selection
+                </a>
+                <ul class="dropdown-menu" aria-labelledby="selectionDropdown">
+                  <li><a class="dropdown-item" href="#">List Properties</a></li>
+                  <li><a class="dropdown-item" href="#">List Attributes</a></li>
+                  <li><a class="dropdown-item" href="#">Insert ID References</a></li>
+                </ul>
+              </li>
+              <li class="nav-item dropdown">
+                <a
+                  class="nav-link dropdown-toggle"
+                  href="#"
+                  id="toolsDropdown"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                >
+                  Tools
+                </a>
+                <ul class="dropdown-menu" aria-labelledby="toolsDropdown">
+                  <li><a class="dropdown-item" href="#">Show Ruby Console</a></li>
+                  <li><a class="dropdown-item" href="#">Show Reference Browser</a></li>
+                  <li><a class="dropdown-item" href="#">Open Extension/Plugin Folder</a></li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li><a class="dropdown-item" href="#" id="options-link" data-bs-toggle="offcanvas" data-bs-target="#preferences-dialog">Preferences</a></li>
+                </ul>
+              </li>
+              <li class="nav-item dropdown">
+                <a
+                  class="nav-link dropdown-toggle"
+                  href="#"
+                  id="toolsDropdown"
+                  role="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false"
+                >
+                  Help
+                </a>
+                <ul class="dropdown-menu" aria-labelledby="toolsDropdown">
+                  <li><a class="dropdown-item" href="#">Visit Help Website</a></li>
+                  <li><a class="dropdown-item" href="#">Keyboard Shortcuts</a></li>
+                  <li><a class="dropdown-item" id="help-link" href="#" data-bs-toggle="offcanvas" data-bs-target="#help-dialog">About</a></li>
+                </ul>
+              </li>              
+            </ul>
+          </div>
+        </div>
+      </nav>
+
+      <textarea id="codeEditor" class="form-control" placeholder="Enter text here..."></textarea>
+
+      <div id="button-container" class="m-2">
+        <div id="filename-container" style="margin-right: auto; margin-left: 0;">
+          <span>untitled.rb</span>
+        </div>
+        <!-- AI Helper Button -->
+        <button id="ai-helper-button" type="button" class="btn btn-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#ai-helper-dialog">
+          <i class="fas fa-robot"></i> AI Helper
+        </button>
+        <!-- Toggle Console Button -->
+        <button id="toggle-console" type="button" class="btn btn-secondary me-2">
+          <i class="fas fa-terminal"></i> Console
+        </button>
+        <!-- Run and Undo Buttons -->
+        <div class="btn-group" data-toggle="buttons">
+          <button type="button" class="btn btn-primary">
+            <i class="fas fa-play"></i> Run
+          </button>
+          <button type="button" class="btn btn-secondary">
+            <i class="fas fa-undo"></i> Undo
+          </button>
+        </div>
+      </div>
+
+      <div id="console">Console Output:</div>
+      <div id="extension-info">Extension by Alex Schreyer</div>
+
+      <div id="help-dialog" class="offcanvas offcanvas-end" data-bs-backdrop="false" tabindex="-1" aria-labelledby="help-dialog-label">
+        <div class="offcanvas-header">
+          <h2 id="help-dialog-label">Help</h2>
+          <button id="close-help-dialog" type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body">
+          <p>This is a web dialog application. Here's how to use it:</p>
+          <ul>
+            <li><strong>File Menu:</strong> Use this menu to create, open, save, and exit files.</li>
+            <li><strong>Edit Menu:</strong> Use this menu to edit text, including undo, redo, cut, copy, paste, find, and replace.</li>
+            <li><strong>Run Menu:</strong> Use this menu to run or debug your code.</li>
+            <li><strong>Selection Menu:</strong> Use this menu to manipulate the current text selection.</li>
+            <li><strong>Tools Menu:</strong> Use this menu to access various tools and options.</li>
+            <li><strong>Help Menu:</strong> Click this to display this help dialog.</li>
+            <li><strong>Text Area:</strong> Enter your text in this area.</li>
+            <li><strong>Run Button:</strong> Click this button to run your code.</li>
+            <li><strong>Undo Button:</strong> Click this button to undo your last action.</li>
+            <li><strong>Insert at Cursor:</strong> Use this dropdown to insert predefined text at the cursor position.</li>
+            <li><strong>Console Output:</strong> The output of your code will be displayed here.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="preferences-dialog" class="offcanvas offcanvas-end" data-bs-backdrop="false" tabindex="-1" aria-labelledby="preferences-dialog-label">
+        <div class="offcanvas-header">
+          <h2 id="preferences-dialog-label">Preferences</h2>
+          <button id="close-preferences-dialog" type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body">
+          <h3>Editor:</h3>
+          <div class="mb-3">
+            <label for="font-size" class="form-label">Font Size</label>
+            <input type="number" class="form-control" id="font-size" value="16" min="8" max="30">
+          </div>
+          <div class="mb-3">
+            <label for="indent-size" class="form-label">Indent Size</label>
+            <input type="number" class="form-control" id="indent-size" value="2" min="1" max="8">
+          </div>
+          <div class="mb-3">
+            <label for="language-select" class="form-label">Language</label>
+            <select id="language-select" class="form-select">
+              <option value="ruby" selected>Ruby</option>
+              <option value="javascript">JavaScript</option>
+              <option value="htmlmixed">HTML</option>
+              <option value="css">CSS</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="theme-select" class="form-label">Theme</label>
+            <select id="theme-select" class="form-select">
+              <option value="default">Default</option>
+              <option value="darcula" selected>Darcula</option>
+              <option value="material">Material</option>
+              <option value="monokai">Monokai</option>
+              <option value="eclipse">Eclipse</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label for="mode-select" class="form-label">Theme Mode</label>
+            <select id="mode-select" class="form-select">
+              <option value="auto" selected>Auto (System Preferences)</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
+
+          <h3>AI Settings:</h3>
+          <div class="mb-3">
+            <label for="ai-endpoint" class="form-label">AI Endpoint URL</label>
+            <input type="text" class="form-control" id="ai-endpoint" placeholder="https://api.example.com/chat/completions" value="https://api.openai.com/v1/chat/completions">
+          </div>
+          <div class="mb-3">
+            <label for="ai-model" class="form-label">AI Model</label>
+            <input type="text" class="form-control" id="ai-model" placeholder="e.g., gpt-4" value="gpt-4.1-mini">
+          </div>
+          <div class="mb-3">
+            <label for="api-key" class="form-label">API Key</label>
+            <input type="password" class="form-control" id="api-key" placeholder="Enter your API key">
+          </div>
+          <div class="mb-3">
+            <label for="system-message" class="form-label">System Message</label>
+            <textarea class="form-control" id="system-message" rows="2" placeholder="Enter a system message">Generate only valid SketchUp Ruby code.</textarea>
+          </div>
+          <div class="mb-3">
+            <label for="max-tokens" class="form-label">Max. Tokens</label>
+            <input type="number" class="form-control" id="max-tokens" value="1000" min="1">
+          </div>
+          <div class="mb-3">
+            <label for="temperature" class="form-label">Temperature</label>
+            <input type="number" class="form-control" id="temperature" value="0.2" step="0.1" min="0" max="1">
+          </div>
+        </div>
+      </div>
+
+      <div id="ai-helper-dialog" class="offcanvas offcanvas-end" data-bs-backdrop="false" tabindex="-1" aria-labelledby="ai-helper-dialog-label">
+        <div class="offcanvas-header">
+          <h2 id="ai-helper-dialog-label">AI Helper</h2>
+          <button id="close-ai-helper-dialog" type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body">
+          <p>Welcome to the AI Helper! Use this tool to assist with your coding tasks.</p>
+          <ul>
+            <li>Generate code snippets</li>
+            <li>Explain code functionality</li>
+            <li>Provide debugging tips</li>
+          </ul>
+          <textarea id="ai-helper-input" class="form-control mb-3" placeholder="Ask the AI Helper..."></textarea>
+          <button id="ai-helper-submit" type="button" class="btn btn-primary">Submit</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.65.7/codemirror.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/ruby/ruby.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/fold/foldcode.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/fold/foldgutter.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/fold/foldgutter.css" />
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/edit/matchbrackets.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/dialog/dialog.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/dialog/dialog.css" />
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/search/searchcursor.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@6.65.7/addon/search/search.js"></script>
+
+
+    <script>
+      const codeEditor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+        mode: "ruby",
+        theme: "darcula",
+        lineNumbers: true,
+        indentUnit: 2,
+        indentWithTabs: false,
+        viewportMargin: Infinity,
+        lineWrapping: true,
+        // Add these lines for code completion /hinting
+        hintOptions: {
+          completeOnSingleClick: true
+        },
+        extraKeys: {
+          "Ctrl-Space": "autocomplete",
+          "Alt-Space": "autocomplete",
+          "Ctrl-Q": function(cm){ cm.foldCode(cm.getCursor()); },
+          "Ctrl-F": "find",
+          "Ctrl-H": "replaceAll",
+        },
+        foldGutter: {
+          from: "start",
+          to: "gutter",
+          options: {
+            styling: "default"
+          }
+        },
+        matchBrackets: true,
+      });
+
+
+      const helpLink = document.getElementById('help-link');
+      const helpDialog = document.getElementById('help-dialog');
+      const closeHelpDialogButtons = document.querySelectorAll('[id^="close-help-dialog"], #help-dialog-ok');
+      const optionsLink = document.getElementById('options-link');
+      const preferencesLink = document.getElementById('options-link');
+      const preferencesDialog = document.getElementById('preferences-dialog');
+      const closePreferencesDialogButtons = document.querySelectorAll('[id^="close-preferences-dialog"], #preferences-dialog-ok');
+      const fontSizeInput = document.getElementById('font-size');
+      const indentSizeInput = document.getElementById('indent-size');
+      const languageSelect = document.getElementById('language-select');
+      const themeSelect = document.getElementById('theme-select');
+      const modeSelect = document.getElementById('mode-select');
+      const editorElement = document.querySelector('.CodeMirror');
+      const consoleElement = document.getElementById('console');
+      const toggleConsoleButton = document.getElementById('toggle-console');
+      let consoleVisible = false;
+
+
+      helpLink.addEventListener('click', () => {
+        helpDialog.style.display = 'flex';
+      });
+
+      closeHelpDialogButtons.forEach(button => {
+        button.addEventListener('click', () => {
+          helpDialog.style.display = 'flex';
+        });
+      });
+
+      preferencesLink.addEventListener('click', () => {
+        preferencesDialog.style.display = 'flex';
+      });
+
+      closePreferencesDialogButtons.forEach(button => {
+        button.addEventListener('click', () => {
+          preferencesDialog.style.display = 'flex';
+        });
+      });
+
+      window.addEventListener('click', (event) => {
+        if (event.target === helpDialog) {
+          helpDialog.style.display = 'none';
+        }
+        if (event.target === preferencesDialog) {
+          preferencesDialog.style.display = 'none';
+        }
+      });
+
+      fontSizeInput.addEventListener('change', () => {
+        codeEditor.getWrapperElement().style.fontSize = fontSizeInput.value + 'px';
+        codeEditor.refresh();
+      });
+
+      indentSizeInput.addEventListener('change', () => {
+        codeEditor.setOption('indentUnit', parseInt(indentSizeInput.value));
+        codeEditor.setOption('indentWithTabs', false);
+        codeEditor.refresh();
+      });
+
+      languageSelect.addEventListener('change', () => {
+        const selectedLanguage = languageSelect.value;
+        codeEditor.setOption('mode', selectedLanguage);
+        CodeMirror.modeURL = "https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/%N/%N.js";
+
+        if (selectedLanguage === 'htmlmixed') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/htmlmixed/htmlmixed.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        } else if (selectedLanguage === 'css') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/css/css.js").then(() => {
+              codeEditor.setOption('mode', selectedLanguage);
+              codeEditor.refresh();
+          });
+        } else if (selectedLanguage === 'javascript') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/javascript/javascript.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        } else if (selectedLanguage === 'ruby') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/ruby/ruby.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        }
+      });
+
+      themeSelect.addEventListener('change', () => {
+        const selectedTheme = themeSelect.value;
+        codeEditor.setOption('theme', selectedTheme);
+        codeEditor.refresh();
+      });
+
+      toggleConsoleButton.addEventListener('click', () => {
+        consoleVisible = !consoleVisible;
+        if (consoleVisible) {
+          consoleElement.classList.add('visible');
+          editorElement.classList.add('console-visible');
+        } else {
+          consoleElement.classList.remove('visible');
+          editorElement.classList.remove('console-visible');
+        }
+        codeEditor.refresh();
+      });
+
+      // Load settings from local storage on page load
+      window.addEventListener('DOMContentLoaded', () => {
+        const savedFontSize = localStorage.getItem('fontSize');
+        const savedIndentSize = localStorage.getItem('indentSize');
+        const savedLanguage = localStorage.getItem('language');
+        const savedTheme = localStorage.getItem('theme');
+        const savedMode = localStorage.getItem('themeMode') || 'auto';
+
+        if (savedFontSize) {
+          fontSizeInput.value = savedFontSize;
+          codeEditor.getWrapperElement().style.fontSize = savedFontSize + 'px';
+        }
+
+        if (savedIndentSize) {
+          indentSizeInput.value = savedIndentSize;
+          codeEditor.setOption('indentUnit', parseInt(savedIndentSize));
+        }
+
+        if (savedLanguage) {
+          languageSelect.value = savedLanguage;
+          codeEditor.setOption('mode', savedLanguage);
+        }
+
+        if (savedTheme) {
+          themeSelect.value = savedTheme;
+          codeEditor.setOption('theme', savedTheme);
+        }
+
+        modeSelect.value = savedMode;
+        applyThemeMode(savedMode);
+
+        codeEditor.refresh();
+      });
+
+      // Save font size to local storage
+      fontSizeInput.addEventListener('change', () => {
+        const fontSize = fontSizeInput.value;
+        localStorage.setItem('fontSize', fontSize);
+        codeEditor.getWrapperElement().style.fontSize = fontSize + 'px';
+        codeEditor.refresh();
+      });
+
+      // Save indent size to local storage
+      indentSizeInput.addEventListener('change', () => {
+        const indentSize = indentSizeInput.value;
+        localStorage.setItem('indentSize', indentSize);
+        codeEditor.setOption('indentUnit', parseInt(indentSize));
+        codeEditor.refresh();
+      });
+
+      // Save language to local storage
+      languageSelect.addEventListener('change', () => {
+        const selectedLanguage = languageSelect.value;
+        localStorage.setItem('language', selectedLanguage);
+        codeEditor.setOption('mode', selectedLanguage);
+
+        CodeMirror.modeURL = "https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/%N/%N.js";
+
+        if (selectedLanguage === 'htmlmixed') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/htmlmixed/htmlmixed.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        } else if (selectedLanguage === 'css') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/css/css.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        } else if (selectedLanguage === 'javascript') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/javascript/javascript.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        } else if (selectedLanguage === 'ruby') {
+          import("https://cdn.jsdelivr.net/npm/codemirror@6.65.7/mode/ruby/ruby.js").then(() => {
+            codeEditor.setOption('mode', selectedLanguage);
+            codeEditor.refresh();
+          });
+        }
+      });
+
+      // Save theme to local storage
+      themeSelect.addEventListener('change', () => {
+        const selectedTheme = themeSelect.value;
+        localStorage.setItem('theme', selectedTheme);
+        codeEditor.setOption('theme', selectedTheme);
+        codeEditor.refresh();
+      });
+
+      // Save theme mode to local storage and apply it
+      modeSelect.addEventListener('change', () => {
+        const selectedMode = modeSelect.value;
+        localStorage.setItem('themeMode', selectedMode);
+        applyThemeMode(selectedMode);
+      });
+
+      // Function to apply the selected theme mode
+      function applyThemeMode(mode) {
+        const htmlElement = document.documentElement;
+        if (mode === 'light') {
+          htmlElement.setAttribute('data-bs-theme', 'light');
+        } else if (mode === 'dark') {
+          htmlElement.setAttribute('data-bs-theme', 'dark');
+        } else {
+          // Auto mode: Use system preferences
+          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          htmlElement.setAttribute('data-bs-theme', prefersDark ? 'dark' : 'light');
+        }
+      }
+
+      // Listen for system preference changes in auto mode
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+        if (modeSelect.value === 'auto') {
+          applyThemeMode('auto');
+        }
+      });
+
+      // Load AI settings from local storage
+      window.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('ai-endpoint').value = localStorage.getItem('aiEndpoint') || '';
+        document.getElementById('ai-model').value = localStorage.getItem('aiModel') || '';
+        document.getElementById('api-key').value = localStorage.getItem('apiKey') || '';
+        document.getElementById('system-message').value = localStorage.getItem('systemMessage') || '';
+        document.getElementById('max-tokens').value = localStorage.getItem('maxTokens') || '1000';
+        document.getElementById('temperature').value = localStorage.getItem('temperature') || '0.7';
+      });
+
+      // Save AI settings to local storage
+      document.getElementById('ai-endpoint').addEventListener('change', () => {
+        localStorage.setItem('aiEndpoint', document.getElementById('ai-endpoint').value);
+      });
+      document.getElementById('ai-model').addEventListener('change', () => {
+        localStorage.setItem('aiModel', document.getElementById('ai-model').value);
+      });
+      document.getElementById('api-key').addEventListener('change', () => {
+        localStorage.setItem('apiKey', document.getElementById('api-key').value);
+      });
+      document.getElementById('system-message').addEventListener('change', () => {
+        localStorage.setItem('systemMessage', document.getElementById('system-message').value);
+      });
+      document.getElementById('max-tokens').addEventListener('change', () => {
+        localStorage.setItem('maxTokens', document.getElementById('max-tokens').value);
+      });
+      document.getElementById('temperature').addEventListener('change', () => {
+        localStorage.setItem('temperature', document.getElementById('temperature').value);
+      });
+    </script>
+  </body>
+</html>
