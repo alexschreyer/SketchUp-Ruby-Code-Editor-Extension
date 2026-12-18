@@ -8,6 +8,7 @@
 require 'sketchup'
 require 'json'
 require 'stringio'
+require 'uri'
 
 
 # =========================
@@ -28,6 +29,7 @@ module AS_Extensions
 
     @active_html_dialog = nil
     @help_dialog = nil
+    @active_ai_request = nil
     @has_unsaved_changes = false
     @snip_dir = nil
 
@@ -52,7 +54,10 @@ module AS_Extensions
       'load_path_1'         => '',
       'load_path_2'         => '',
       'last_file'           => '',
-      'mru'                 => '[]'
+      'mru'                 => '[]',
+      'ai_api_url'          => '',
+      'ai_api_key'          => '',
+      'ai_model'            => ''
     }
 
 
@@ -264,6 +269,7 @@ module AS_Extensions
       end
 
       dlg.set_on_closed do
+        self.cancel_ai_request
         @active_html_dialog = nil
         @has_unsaved_changes = false
         Sketchup.status_text = "#{@exttitle} | Closed"
@@ -632,7 +638,243 @@ module AS_Extensions
       dlg.add_action_callback('support') do |_ctx|
         UI.openURL('https://alexschreyer.net/support')
       end # support
+
+      # Send an AI chat completion request to the configured OpenAI-compatible API
+      dlg.add_action_callback('ai_chat') do |_ctx, request_id, messages_json|
+        self.send_ai_request(dlg, request_id, messages_json)
+      end # ai_chat
+
+      # Cancel any in-flight AI chat completion request
+      dlg.add_action_callback('ai_cancel') do |_ctx|
+        self.cancel_ai_request
+        Sketchup.status_text = "#{@exttitle} | AI request cancelled"
+      end # ai_cancel
     end # self.register_callbacks
+
+
+    # =========================
+    # AI Chat Helper (BYOK OpenAI-Compatible API)
+    # =========================
+
+
+    # Cancels an in-flight AI HTTP request if one exists.
+    def self.cancel_ai_request
+      if @active_ai_request
+        begin
+          @active_ai_request.cancel
+        rescue StandardError
+          # Ignore if request already finished
+        end
+        @active_ai_request = nil
+      end
+    end # self.cancel_ai_request
+
+
+    # Validates and normalizes an OpenAI-compatible Chat Completions endpoint URL.
+    def self.normalize_ai_url(raw_url)
+      cleaned = raw_url.to_s.strip
+      return nil if cleaned.empty?
+
+      uri = URI.parse(cleaned)
+      return nil unless uri.is_a?(URI::HTTP) || uri.is_a?(URI::HTTPS)
+      return nil if uri.host.nil? || uri.host.empty?
+
+      path = uri.path.to_s
+      if path.empty? || path == '/'
+        uri.path = '/v1/chat/completions'
+      elsif path =~ %r{/v1/?\z}i
+        uri.path = path.sub(%r{/?\z}, '/chat/completions')
+      end
+
+      uri.to_s
+    rescue URI::InvalidURIError
+      nil
+    end # self.normalize_ai_url
+
+
+    # Sends an asynchronous chat completions request using Sketchup::Http::Request.
+    def self.send_ai_request(dlg, request_id, messages_json)
+      raw_url = Sketchup.read_default(@extname, 'ai_api_url', '').to_s.strip
+      api_key = Sketchup.read_default(@extname, 'ai_api_key', '').to_s.strip
+      model_name = Sketchup.read_default(@extname, 'ai_model', '').to_s.strip
+
+      missing = []
+      missing << 'API Endpoint URL' if raw_url.empty?
+      missing << 'API Key' if api_key.empty?
+      missing << 'Model Name' if model_name.empty?
+
+      unless missing.empty?
+        err_payload = {
+          requestId: request_id,
+          ok: false,
+          error: "AI Helper is not configured. Missing: #{missing.join(', ')}. Open Preferences to add your settings."
+        }
+        dlg.execute_script("rceAiResponse(#{JSON.generate(err_payload)})")
+        return
+      end
+
+      endpoint_url = self.normalize_ai_url(raw_url)
+      unless endpoint_url
+        err_payload = {
+          requestId: request_id,
+          ok: false,
+          error: 'Invalid API Endpoint URL. Please enter a valid http:// or https:// URL in Preferences.'
+        }
+        dlg.execute_script("rceAiResponse(#{JSON.generate(err_payload)})")
+        return
+      end
+
+      begin
+        messages = JSON.parse(messages_json.to_s)
+        raise ArgumentError, 'Messages must be a non-empty array.' unless messages.is_a?(Array) && !messages.empty?
+      rescue JSON::ParserError, ArgumentError => e
+        err_payload = {
+          requestId: request_id,
+          ok: false,
+          error: "Invalid request payload: #{e.message}"
+        }
+        dlg.execute_script("rceAiResponse(#{JSON.generate(err_payload)})")
+        return
+      end
+
+      self.cancel_ai_request
+
+      body_hash = {
+        model: model_name,
+        messages: messages
+      }
+
+      begin
+        req = Sketchup::Http::Request.new(endpoint_url, Sketchup::Http::POST)
+        req.headers = {
+          'Content-Type' => 'application/json',
+          'Authorization' => "Bearer #{api_key}"
+        }
+        req.body = JSON.generate(body_hash)
+        @active_ai_request = req
+        Sketchup.status_text = "#{@exttitle} | Waiting for AI response..."
+
+        started = req.start do |request, response|
+          next unless @active_ai_request.equal?(request)
+
+          @active_ai_request = nil
+          next unless @active_html_dialog && @active_html_dialog.visible?
+
+          payload = self.parse_ai_http_response(request_id, response)
+          @active_html_dialog.execute_script("rceAiResponse(#{JSON.generate(payload)})")
+          status_msg = payload[:ok] ? 'AI response received' : 'AI request failed'
+          Sketchup.status_text = "#{@exttitle} | #{status_msg}"
+        end
+
+        unless started
+          @active_ai_request = nil
+          err_payload = {
+            requestId: request_id,
+            ok: false,
+            error: 'Could not start HTTP request. Check your API Endpoint URL and network connection.'
+          }
+          dlg.execute_script("rceAiResponse(#{JSON.generate(err_payload)})")
+          Sketchup.status_text = "#{@exttitle} | AI request failed"
+        end
+      rescue StandardError => e
+        @active_ai_request = nil
+        err_payload = {
+          requestId: request_id,
+          ok: false,
+          error: "Failed to send AI request: #{self.safe_utf8(e.message)}"
+        }
+        dlg.execute_script("rceAiResponse(#{JSON.generate(err_payload)})")
+        Sketchup.status_text = "#{@exttitle} | AI request failed"
+      end
+    end # self.send_ai_request
+
+
+    # Parses an OpenAI-compatible HTTP response into a normalized JS callback payload.
+    def self.parse_ai_http_response(request_id, response)
+      status = response.status_code.to_i
+      raw_body = self.safe_utf8(response.body.to_s)
+
+      if status == 0
+        return {
+          requestId: request_id,
+          ok: false,
+          error: 'Network error: Could not connect to the AI API endpoint. Verify the URL and your network connection.'
+        }
+      end
+
+      parsed = nil
+      begin
+        parsed = JSON.parse(raw_body) unless raw_body.strip.empty?
+      rescue JSON::ParserError
+        parsed = nil
+      end
+
+      if status < 200 || status >= 300
+        api_msg = nil
+        if parsed.is_a?(Hash)
+          err_obj = parsed['error']
+          if err_obj.is_a?(Hash)
+            api_msg = err_obj['message']
+          elsif err_obj.is_a?(String)
+            api_msg = err_obj
+          elsif parsed['message'].is_a?(String)
+            api_msg = parsed['message']
+          end
+        end
+
+        detail = api_msg && !api_msg.empty? ? api_msg : raw_body.strip[0, 300]
+        hint = case status
+               when 401
+                 'Authentication failed (HTTP 401). Check your API Key in Preferences.'
+               when 403
+                 'Access denied (HTTP 403). Check your API Key permissions and model access.'
+               when 404
+                 'Endpoint or model not found (HTTP 404). Check your API Endpoint URL and Model Name.'
+               when 429
+                 'Rate limit or quota exceeded (HTTP 429).'
+               else
+                 "API request failed (HTTP #{status})."
+               end
+
+        full_error = detail && !detail.empty? ? "#{hint} #{detail}" : hint
+        return { requestId: request_id, ok: false, error: self.safe_utf8(full_error) }
+      end
+
+      unless parsed.is_a?(Hash)
+        return {
+          requestId: request_id,
+          ok: false,
+          error: 'API returned a non-JSON response. Make sure the endpoint is an OpenAI-compatible Chat Completions API.'
+        }
+      end
+
+      choices = parsed['choices']
+      first_choice = choices.is_a?(Array) ? choices.first : nil
+      message = first_choice.is_a?(Hash) ? first_choice['message'] : nil
+      raw_content = message.is_a?(Hash) ? message['content'] : nil
+
+      content = if raw_content.is_a?(String)
+                  raw_content
+                elsif raw_content.is_a?(Array)
+                  raw_content.map { |part| part.is_a?(Hash) ? part['text'].to_s : part.to_s }.join
+                else
+                  ''
+                end
+
+      if content.strip.empty?
+        return {
+          requestId: request_id,
+          ok: false,
+          error: 'API response did not contain any assistant message text.'
+        }
+      end
+
+      {
+        requestId: request_id,
+        ok: true,
+        content: self.safe_utf8(content)
+      }
+    end # self.parse_ai_http_response
 
 
     # Safely converts any string to valid UTF-8 for JSON serialization.

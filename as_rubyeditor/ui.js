@@ -16,6 +16,34 @@
     svg: 'xml'
   };
 
+  const AI_SYSTEM_PROMPT = [
+    'You are an expert SketchUp Ruby API coding assistant integrated into the SketchUp Ruby Code Editor.',
+    'Help the user generate, explain, debug, and refactor SketchUp Ruby scripts.',
+    'Follow SketchUp Ruby API best practices:',
+    '- Use Sketchup.active_model and model.active_entities unless root model.entities is specifically required.',
+    '- Wrap model-mutating geometry operations in model.start_operation("...", true) and model.commit_operation.',
+    '- Use Entities#add_* factory methods (e.g., add_face, add_edges, add_group) and populate empty groups via group.entities.',
+    '- Never call exit or sleep; use UI.start_timer when delayed execution is needed.',
+    '- Always format scripts and code snippets in fenced Markdown code blocks with a language tag (e.g., ```ruby).',
+    '- Keep explanations clear, practical, and concise.'
+  ].join('\n');
+
+  const AI_CODE_MODES = {
+    rb: 'ruby',
+    ruby: 'ruby',
+    js: 'javascript',
+    javascript: 'javascript',
+    json: 'javascript',
+    html: 'htmlmixed',
+    htm: 'htmlmixed',
+    css: 'css',
+    xml: 'xml',
+    svg: 'xml',
+    text: null,
+    txt: null,
+    plain: null
+  };
+
   const state = {
     editor: null,
     tabs: [],
@@ -26,7 +54,13 @@
     lastReportedDirty: false,
     consoleOpen: true,
     aiOpen: false,
-    aiWidth: 340
+    aiWidth: 380,
+    aiMessages: [],
+    aiPendingUserContent: null,
+    aiSnippetEditors: [],
+    aiRequestCounter: 0,
+    aiActiveRequestId: null,
+    aiBusy: false
   };
 
   const dom = {};
@@ -85,6 +119,7 @@
     renderTabs();
     updateFileBadge();
     updateCursorPos();
+    updateAiContextLabel();
     state.editor.refresh();
     state.editor.focus();
   }
@@ -171,12 +206,14 @@
     const dirtyPrefix = tab.doc.isClean() ? '' : '* ';
     dom.fileNameBadge.textContent = dirtyPrefix + tab.name;
     dom.fileNameBadge.title = tab.filepath || tab.name;
+    updateAiContextLabel();
   }
 
   function updateCursorPos() {
     if (!state.editor) return;
     const cur = state.editor.getCursor();
     dom.cursorPos.textContent = 'Ln ' + (cur.line + 1) + ', Col ' + (cur.ch + 1);
+    updateAiContextLabel();
   }
 
   function syncDirtyState() {
@@ -292,7 +329,7 @@
   }
 
   // =========================================================
-  // Slide-in AI Helper Split Pane
+  // Slide-in AI Helper Split Pane & BYOK Chat
   // =========================================================
 
   function setAiOpen(open) {
@@ -302,7 +339,678 @@
     dom.btnToggleAi.classList.toggle('active', state.aiOpen);
     window.setTimeout(() => {
       if (state.editor) state.editor.refresh();
+      if (state.aiOpen) refreshAiSnippetEditors();
     }, 230);
+  }
+
+  function isValidHttpUrl(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return false;
+    try {
+      const parsed = new URL(trimmed);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function getAiConfigStatus() {
+    const url = String(state.settings.ai_api_url || '').trim();
+    const key = String(state.settings.ai_api_key || '').trim();
+    const model = String(state.settings.ai_model || '').trim();
+    const missing = [];
+    let invalidUrl = false;
+
+    if (!url) {
+      missing.push('API Endpoint URL');
+    } else if (!isValidHttpUrl(url)) {
+      invalidUrl = true;
+      missing.push('Valid API Endpoint URL (must start with http:// or https://)');
+    }
+    if (!key) missing.push('API Key');
+    if (!model) missing.push('Model Name');
+
+    return {
+      configured: missing.length === 0,
+      missing: missing,
+      invalidUrl: invalidUrl,
+      url: url,
+      key: key,
+      model: model
+    };
+  }
+
+  function updateAiContextLabel() {
+    if (!dom.aiContextLabel) return;
+    const tab = getActiveTab();
+    if (!tab || !state.editor) {
+      dom.aiContextLabel.textContent = 'Include active tab code';
+      return;
+    }
+
+    if (state.editor.somethingSelected()) {
+      const selLines = state.editor.getSelection().split(/\r?\n/).length;
+      dom.aiContextLabel.textContent =
+        'Include selection from ' + tab.name + ' (' + selLines + (selLines === 1 ? ' line)' : ' lines)');
+    } else {
+      dom.aiContextLabel.textContent = 'Include active tab (' + tab.name + ')';
+    }
+  }
+
+  function updateAiConfigUi() {
+    const cfg = getAiConfigStatus();
+
+    // Update Preferences validation & badge
+    if (dom.prefAiApiUrl) {
+      dom.prefAiApiUrl.classList.toggle('is-invalid', cfg.invalidUrl);
+    }
+    if (dom.prefAiStatusBadge) {
+      if (cfg.configured) {
+        dom.prefAiStatusBadge.textContent = 'Configured';
+        dom.prefAiStatusBadge.className = 'badge text-bg-success';
+      } else if (cfg.invalidUrl) {
+        dom.prefAiStatusBadge.textContent = 'Invalid URL';
+        dom.prefAiStatusBadge.className = 'badge text-bg-danger';
+      } else {
+        dom.prefAiStatusBadge.textContent = 'Not configured';
+        dom.prefAiStatusBadge.className = 'badge text-bg-warning';
+      }
+    }
+
+    // Show/hide setup warning card in AI sidebar
+    if (dom.aiConfigWarning) {
+      dom.aiConfigWarning.classList.toggle('d-none', cfg.configured);
+      if (!cfg.configured && dom.aiConfigMissingList) {
+        dom.aiConfigMissingList.innerHTML = '';
+        cfg.missing.forEach((item) => {
+          const li = document.createElement('li');
+          li.textContent = item;
+          dom.aiConfigMissingList.appendChild(li);
+        });
+      }
+    }
+
+    const canInteract = cfg.configured && !state.aiBusy;
+    if (dom.aiPromptInput) {
+      dom.aiPromptInput.disabled = !cfg.configured || state.aiBusy;
+      dom.aiPromptInput.placeholder = cfg.configured
+        ? 'Ask for a SketchUp Ruby script or help with your code... (Enter to send, Shift+Enter for newline)'
+        : 'Configure API Endpoint URL, API Key, and Model Name in Preferences to start...';
+    }
+    if (dom.btnAiSend) {
+      dom.btnAiSend.disabled = !canInteract;
+      dom.btnAiSend.title = cfg.configured
+        ? 'Send prompt to AI (Enter)'
+        : 'Configure AI settings in Preferences first';
+    }
+    if (dom.btnAiExplain) {
+      dom.btnAiExplain.disabled = !canInteract;
+    }
+    if (dom.btnAiRefactor) {
+      dom.btnAiRefactor.disabled = !canInteract;
+    }
+    if (dom.btnAiCancel) {
+      dom.btnAiCancel.classList.toggle('d-none', !state.aiBusy);
+    }
+
+    if (dom.aiStatusText) {
+      if (state.aiBusy) {
+        dom.aiStatusText.textContent = 'Waiting for ' + cfg.model + '...';
+      } else if (cfg.configured) {
+        dom.aiStatusText.textContent = 'Model: ' + cfg.model;
+        dom.aiStatusText.title = cfg.url + ' (' + cfg.model + ')';
+      } else {
+        dom.aiStatusText.textContent = 'Setup required in Preferences';
+        dom.aiStatusText.title = 'Missing: ' + cfg.missing.join(', ');
+      }
+    }
+
+    renderAiEmptyStateIfNeeded();
+  }
+
+  function renderAiEmptyStateIfNeeded() {
+    if (!dom.aiMessages) return;
+    const hasConversation = dom.aiMessages.querySelector('.ai-msg, .ai-thinking');
+    const existingWelcome = dom.aiMessages.querySelector('.ai-welcome-card');
+    const cfg = getAiConfigStatus();
+
+    if (hasConversation) {
+      if (existingWelcome) existingWelcome.remove();
+      return;
+    }
+
+    if (!cfg.configured) {
+      if (existingWelcome) existingWelcome.remove();
+      return;
+    }
+
+    if (!existingWelcome) {
+      const card = document.createElement('div');
+      card.className = 'card border-secondary-subtle ai-welcome-card';
+      card.innerHTML =
+        '<div class="card-body p-3">' +
+          '<h6 class="card-title mb-2">Ready to Assist</h6>' +
+          '<p class="card-text small text-body-secondary mb-2">' +
+            'Ask a question below or use the quick actions to work with your SketchUp Ruby code:' +
+          '</p>' +
+          '<ul class="small text-body-secondary mb-0 ps-3">' +
+            '<li>Generate SketchUp Ruby scripts from prompts</li>' +
+            '<li>Explain or refactor code in the active tab</li>' +
+            '<li>Insert generated snippets directly at the cursor</li>' +
+          '</ul>' +
+        '</div>';
+      dom.aiMessages.appendChild(card);
+    }
+  }
+
+  function openAiSettings() {
+    if (!dom.preferencesOffcanvas) return;
+    const offcanvas = bootstrap.Offcanvas.getOrCreateInstance(dom.preferencesOffcanvas);
+    offcanvas.show();
+
+    window.setTimeout(() => {
+      if (dom.prefAiSection) {
+        dom.prefAiSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (dom.prefAiApiUrl && (!dom.prefAiApiUrl.value.trim() || !isValidHttpUrl(dom.prefAiApiUrl.value))) {
+        dom.prefAiApiUrl.focus();
+      } else if (dom.prefAiApiKey && !dom.prefAiApiKey.value.trim()) {
+        dom.prefAiApiKey.focus();
+      } else if (dom.prefAiModel && !dom.prefAiModel.value.trim()) {
+        dom.prefAiModel.focus();
+      }
+    }, 220);
+  }
+
+  function refreshAiSnippetEditors() {
+    state.aiSnippetEditors.forEach((cm) => {
+      try {
+        cm.refresh();
+      } catch (_err) {
+        // Ignore detached editor instances
+      }
+    });
+  }
+
+  function updateAiSnippetEditorsTheme(theme) {
+    state.aiSnippetEditors.forEach((cm) => {
+      try {
+        cm.setOption('theme', theme);
+      } catch (_err) {
+        // Ignore detached editor instances
+      }
+    });
+  }
+
+  function updateAiSnippetEditorsFontSize(fontSize) {
+    state.aiSnippetEditors.forEach((cm) => {
+      try {
+        cm.getWrapperElement().style.fontSize = fontSize + 'pt';
+        cm.refresh();
+      } catch (_err) {
+        // Ignore detached editor instances
+      }
+    });
+  }
+
+  function scrollAiToBottom() {
+    if (dom.aiPaneBody) {
+      dom.aiPaneBody.scrollTop = dom.aiPaneBody.scrollHeight;
+    }
+  }
+
+  function insertSnippetAtCursor(code) {
+    if (!state.editor) return;
+    state.editor.replaceSelection(code || '');
+    state.editor.focus();
+  }
+
+  function replaceEditorWithSnippet(code) {
+    if (!state.editor) return;
+    const doc = state.editor.getDoc();
+    if (state.editor.somethingSelected()) {
+      doc.replaceSelection(code || '');
+    } else {
+      const lastLine = doc.lastLine();
+      const lastCh = doc.getLine(lastLine).length;
+      doc.replaceRange(code || '', { line: 0, ch: 0 }, { line: lastLine, ch: lastCh });
+    }
+    state.editor.focus();
+  }
+
+  function copyTextToClipboard(text, onSuccess) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(
+        () => { if (onSuccess) onSuccess(); },
+        () => fallbackCopyText(text, onSuccess)
+      );
+    } else {
+      fallbackCopyText(text, onSuccess);
+    }
+  }
+
+  function fallbackCopyText(text, onSuccess) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      if (onSuccess) onSuccess();
+    } catch (_err) {
+      // Clipboard unavailable
+    } finally {
+      document.body.removeChild(ta);
+    }
+  }
+
+  function flashButtonLabel(btn, tempHtml) {
+    const origHtml = btn.innerHTML;
+    btn.innerHTML = tempHtml;
+    btn.disabled = true;
+    window.setTimeout(() => {
+      btn.innerHTML = origHtml;
+      btn.disabled = false;
+    }, 1200);
+  }
+
+  function renderInlineMarkdown(text) {
+    const frag = document.createDocumentFragment();
+    const tokenRegex = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+    let lastIdx = 0;
+    let match;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+      if (match.index > lastIdx) {
+        frag.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+      }
+      const token = match[0];
+      if (token.startsWith('`') && token.endsWith('`')) {
+        const codeEl = document.createElement('code');
+        codeEl.textContent = token.slice(1, -1);
+        frag.appendChild(codeEl);
+      } else if (token.startsWith('**') && token.endsWith('**')) {
+        const strongEl = document.createElement('strong');
+        strongEl.textContent = token.slice(2, -2);
+        frag.appendChild(strongEl);
+      } else if (token.startsWith('*') && token.endsWith('*')) {
+        const emEl = document.createElement('em');
+        emEl.textContent = token.slice(1, -1);
+        frag.appendChild(emEl);
+      }
+      lastIdx = tokenRegex.lastIndex;
+    }
+
+    if (lastIdx < text.length) {
+      frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+    }
+    return frag;
+  }
+
+  function renderMarkdownTextBlock(container, text) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'ai-msg-text';
+
+    const lines = trimmed.split(/\r?\n/);
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      if (!line.trim()) {
+        i += 1;
+        continue;
+      }
+
+      // Headings (# .. ######)
+      const headingMatch = line.match(/^#{1,6}\s+(.*)$/);
+      if (headingMatch) {
+        const h = document.createElement('h6');
+        h.appendChild(renderInlineMarkdown(headingMatch[1].trim()));
+        wrapper.appendChild(h);
+        i += 1;
+        continue;
+      }
+
+      // Unordered list
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const ul = document.createElement('ul');
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          li.appendChild(renderInlineMarkdown(lines[i].replace(/^\s*[-*+]\s+/, '')));
+          ul.appendChild(li);
+          i += 1;
+        }
+        wrapper.appendChild(ul);
+        continue;
+      }
+
+      // Ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const ol = document.createElement('ol');
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          li.appendChild(renderInlineMarkdown(lines[i].replace(/^\s*\d+\.\s+/, '')));
+          ol.appendChild(li);
+          i += 1;
+        }
+        wrapper.appendChild(ol);
+        continue;
+      }
+
+      // Paragraph (accumulate consecutive plain lines)
+      const paraLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^#{1,6}\s+/.test(lines[i]) &&
+        !/^\s*[-*+]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i])
+      ) {
+        paraLines.push(lines[i]);
+        i += 1;
+      }
+
+      const p = document.createElement('p');
+      paraLines.forEach((pLine, idx) => {
+        if (idx > 0) p.appendChild(document.createElement('br'));
+        p.appendChild(renderInlineMarkdown(pLine));
+      });
+      wrapper.appendChild(p);
+    }
+
+    container.appendChild(wrapper);
+  }
+
+  function createCodeMirrorSnippetCard(codeText, rawLang) {
+    const langKey = String(rawLang || '').trim().toLowerCase();
+    const displayLang = langKey || 'ruby';
+    const cmMode = Object.prototype.hasOwnProperty.call(AI_CODE_MODES, langKey)
+      ? AI_CODE_MODES[langKey]
+      : (langKey ? null : 'ruby');
+    const cleanCode = codeText.replace(/\n$/, '');
+
+    const card = document.createElement('div');
+    card.className = 'ai-code-card';
+
+    const header = document.createElement('div');
+    header.className = 'ai-code-card-header';
+
+    const langSpan = document.createElement('span');
+    langSpan.className = 'ai-code-lang';
+    langSpan.textContent = displayLang;
+    header.appendChild(langSpan);
+
+    const actions = document.createElement('div');
+    actions.className = 'ai-code-actions';
+
+    const btnInsert = document.createElement('button');
+    btnInsert.type = 'button';
+    btnInsert.className = 'btn btn-primary btn-sm';
+    btnInsert.title = 'Insert snippet at cursor in active tab';
+    btnInsert.innerHTML = '<i class="bi bi-box-arrow-in-left me-1"></i>Insert';
+    btnInsert.addEventListener('click', () => {
+      insertSnippetAtCursor(cleanCode);
+      flashButtonLabel(btnInsert, '<i class="bi bi-check-lg me-1"></i>Inserted');
+    });
+    actions.appendChild(btnInsert);
+
+    const btnReplace = document.createElement('button');
+    btnReplace.type = 'button';
+    btnReplace.className = 'btn btn-outline-secondary btn-sm';
+    btnReplace.title = 'Replace active tab (or current selection) with this snippet';
+    btnReplace.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>Replace';
+    btnReplace.addEventListener('click', () => {
+      replaceEditorWithSnippet(cleanCode);
+      flashButtonLabel(btnReplace, '<i class="bi bi-check-lg me-1"></i>Replaced');
+    });
+    actions.appendChild(btnReplace);
+
+    const btnCopy = document.createElement('button');
+    btnCopy.type = 'button';
+    btnCopy.className = 'btn btn-outline-secondary btn-sm';
+    btnCopy.title = 'Copy snippet to clipboard';
+    btnCopy.innerHTML = '<i class="bi bi-clipboard"></i>';
+    btnCopy.addEventListener('click', () => {
+      copyTextToClipboard(cleanCode, () => {
+        flashButtonLabel(btnCopy, '<i class="bi bi-check-lg"></i>');
+      });
+    });
+    actions.appendChild(btnCopy);
+
+    header.appendChild(actions);
+    card.appendChild(header);
+
+    const editorHost = document.createElement('div');
+    editorHost.className = 'ai-code-editor';
+    card.appendChild(editorHost);
+
+    const currentTheme = state.settings.editor_theme || 'eclipse';
+    const fontSize = parseInt(state.settings.font_size, 10) || 9;
+
+    const cm = CodeMirror(editorHost, {
+      value: cleanCode,
+      mode: cmMode,
+      theme: currentTheme,
+      readOnly: true,
+      lineNumbers: true,
+      lineWrapping: true,
+      viewportMargin: Infinity,
+      scrollbarStyle: 'simple'
+    });
+    cm.getWrapperElement().style.fontSize = fontSize + 'pt';
+    state.aiSnippetEditors.push(cm);
+
+    window.requestAnimationFrame(() => cm.refresh());
+
+    return card;
+  }
+
+  function appendAiMessage(role, content) {
+    const welcome = dom.aiMessages.querySelector('.ai-welcome-card');
+    if (welcome) welcome.remove();
+
+    const msgEl = document.createElement('div');
+    msgEl.className = 'ai-msg ai-msg-' + role;
+
+    const roleEl = document.createElement('div');
+    roleEl.className = 'ai-msg-role';
+    if (role === 'user') {
+      roleEl.innerHTML = '<i class="bi bi-person-fill"></i><span>You</span>';
+    } else if (role === 'assistant') {
+      roleEl.innerHTML = '<i class="bi bi-stars text-primary"></i><span>AI Helper</span>';
+    } else {
+      roleEl.innerHTML = '<i class="bi bi-exclamation-circle-fill"></i><span>Error</span>';
+    }
+    msgEl.appendChild(roleEl);
+
+    if (role === 'user') {
+      const textEl = document.createElement('div');
+      textEl.className = 'ai-msg-text';
+      const p = document.createElement('p');
+      p.style.whiteSpace = 'pre-wrap';
+      p.textContent = content;
+      textEl.appendChild(p);
+      msgEl.appendChild(textEl);
+    } else if (role === 'assistant') {
+      const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```/g;
+      let lastIdx = 0;
+      let match;
+
+      while ((match = fenceRegex.exec(content)) !== null) {
+        if (match.index > lastIdx) {
+          renderMarkdownTextBlock(msgEl, content.slice(lastIdx, match.index));
+        }
+        msgEl.appendChild(createCodeMirrorSnippetCard(match[2], match[1]));
+        lastIdx = fenceRegex.lastIndex;
+      }
+
+      if (lastIdx < content.length) {
+        const tail = content.slice(lastIdx);
+        // Handle unclosed trailing fence gracefully
+        const unclosedMatch = tail.match(/^([\s\S]*?)```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]+)$/);
+        if (unclosedMatch) {
+          renderMarkdownTextBlock(msgEl, unclosedMatch[1]);
+          msgEl.appendChild(createCodeMirrorSnippetCard(unclosedMatch[3], unclosedMatch[2]));
+        } else {
+          renderMarkdownTextBlock(msgEl, tail);
+        }
+      }
+    } else {
+      const errText = document.createElement('div');
+      errText.className = 'small';
+      errText.textContent = content;
+      msgEl.appendChild(errText);
+    }
+
+    dom.aiMessages.appendChild(msgEl);
+    scrollAiToBottom();
+  }
+
+  function showAiThinking() {
+    removeAiThinking();
+    const div = document.createElement('div');
+    div.className = 'ai-thinking small';
+    div.id = 'ai-thinking-indicator';
+    div.innerHTML =
+      '<span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>' +
+      '<span>Thinking...</span>';
+    dom.aiMessages.appendChild(div);
+    scrollAiToBottom();
+  }
+
+  function removeAiThinking() {
+    const existing = document.getElementById('ai-thinking-indicator');
+    if (existing) existing.remove();
+  }
+
+  function clearAiChat() {
+    if (state.aiBusy) cancelAiRequest();
+    state.aiMessages = [];
+    state.aiPendingUserContent = null;
+    state.aiSnippetEditors = [];
+    dom.aiMessages.innerHTML = '';
+    renderAiEmptyStateIfNeeded();
+  }
+
+  function buildActiveTabContextBlock() {
+    const tab = getActiveTab();
+    if (!tab || !state.editor) return '';
+
+    const hasSel = state.editor.somethingSelected();
+    const code = hasSel ? state.editor.getSelection() : tab.doc.getValue();
+    if (!code || !code.trim()) return '';
+
+    const langTag = tab.mode === 'none' ? '' : (tab.mode === 'htmlmixed' ? 'html' : tab.mode);
+    const label = hasSel
+      ? 'Selected code from active tab (' + tab.name + '):'
+      : 'Full code of active tab (' + tab.name + '):';
+
+    return label + '\n```' + langTag + '\n' + code + '\n```';
+  }
+
+  function sendAiPrompt(displayPrompt, options) {
+    const opts = options || {};
+    const cfg = getAiConfigStatus();
+    if (!cfg.configured) {
+      updateAiConfigUi();
+      return;
+    }
+    if (state.aiBusy) return;
+
+    const cleanPrompt = String(displayPrompt || '').trim();
+    if (!cleanPrompt) return;
+
+    let apiContent = opts.apiPrompt || cleanPrompt;
+    const includeCtx = opts.forceContext || (dom.aiIncludeContext && dom.aiIncludeContext.checked);
+    if (includeCtx) {
+      const ctxBlock = buildActiveTabContextBlock();
+      if (ctxBlock) {
+        apiContent = apiContent + '\n\n' + ctxBlock;
+      }
+    }
+
+    appendAiMessage('user', cleanPrompt);
+    showAiThinking();
+
+    state.aiRequestCounter += 1;
+    const requestId = 'ai-' + state.aiRequestCounter;
+    state.aiActiveRequestId = requestId;
+    state.aiPendingUserContent = apiContent;
+    state.aiBusy = true;
+    updateAiConfigUi();
+
+    const recentHistory = state.aiMessages.slice(-16);
+    const messagesPayload = [
+      { role: 'system', content: AI_SYSTEM_PROMPT },
+      ...recentHistory,
+      { role: 'user', content: apiContent }
+    ];
+
+    // Ensure any freshly typed AI settings are persisted before Ruby reads them
+    saveSetting('ai_api_url', cfg.url);
+    saveSetting('ai_api_key', cfg.key);
+    saveSetting('ai_model', cfg.model);
+
+    callSketchup('ai_chat', requestId, JSON.stringify(messagesPayload));
+  }
+
+  function handleAiSendFromInput() {
+    if (!dom.aiPromptInput) return;
+    const text = dom.aiPromptInput.value.trim();
+    if (!text) return;
+    dom.aiPromptInput.value = '';
+    sendAiPrompt(text);
+  }
+
+  function handleAiQuickAction(kind) {
+    const cfg = getAiConfigStatus();
+    if (!cfg.configured) {
+      updateAiConfigUi();
+      return;
+    }
+
+    const tab = getActiveTab();
+    if (!tab || !state.editor) return;
+
+    const hasSel = state.editor.somethingSelected();
+    const code = hasSel ? state.editor.getSelection() : tab.doc.getValue();
+    if (!code || !code.trim()) {
+      appendAiMessage('error', 'The active tab is empty. Add or open some code before running this action.');
+      return;
+    }
+
+    const scopeLabel = hasSel ? 'the selected code in ' + tab.name : tab.name;
+
+    if (kind === 'explain') {
+      sendAiPrompt('Explain ' + scopeLabel, {
+        forceContext: true,
+        apiPrompt:
+          'Explain what this SketchUp Ruby code does step by step, including any SketchUp API details and potential issues or edge cases.'
+      });
+    } else if (kind === 'refactor') {
+      sendAiPrompt('Refactor ' + scopeLabel, {
+        forceContext: true,
+        apiPrompt:
+          'Refactor and improve this SketchUp Ruby code for clarity, safety, and SketchUp Ruby API best practices (such as proper undo operations and active_entities usage). Return the complete refactored code in a ```ruby code block and briefly summarize the improvements.'
+      });
+    }
+  }
+
+  function cancelAiRequest() {
+    if (!state.aiBusy) return;
+    state.aiActiveRequestId = null;
+    state.aiPendingUserContent = null;
+    state.aiBusy = false;
+    removeAiThinking();
+    callSketchup('ai_cancel');
+    updateAiConfigUi();
+    appendAiMessage('error', 'Request cancelled.');
   }
 
   // =========================================================
@@ -373,6 +1081,7 @@
       }
     }
     state.editor.setOption('theme', chosen);
+    updateAiSnippetEditorsTheme(chosen);
   }
 
   function applySettingsToUi(settings) {
@@ -442,7 +1151,13 @@
     dom.prefLoadPath1.value = settings.load_path_1 || '';
     dom.prefLoadPath2.value = settings.load_path_2 || '';
 
+    dom.prefAiApiUrl.value = settings.ai_api_url || '';
+    dom.prefAiApiKey.value = settings.ai_api_key || '';
+    dom.prefAiModel.value = settings.ai_model || '';
+
     setConsoleOpen(settings.show_console !== false);
+    updateAiSnippetEditorsFontSize(fontSize);
+    updateAiConfigUi();
     state.editor.refresh();
   }
 
@@ -529,6 +1244,7 @@
 
       function onUp() {
         dom.aiSplitPane.classList.remove('resizing');
+        refreshAiSnippetEditors();
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
       }
@@ -635,6 +1351,27 @@
     state.editor.focus();
   };
 
+  window.rceAiResponse = function (payload) {
+    if (!payload || payload.requestId !== state.aiActiveRequestId) return;
+
+    const pendingUser = state.aiPendingUserContent;
+    state.aiActiveRequestId = null;
+    state.aiPendingUserContent = null;
+    state.aiBusy = false;
+    removeAiThinking();
+    updateAiConfigUi();
+
+    if (payload.ok && payload.content) {
+      if (pendingUser) {
+        state.aiMessages.push({ role: 'user', content: pendingUser });
+      }
+      state.aiMessages.push({ role: 'assistant', content: payload.content });
+      appendAiMessage('assistant', payload.content);
+    } else {
+      appendAiMessage('error', payload.error || 'Unknown error from AI API.');
+    }
+  };
+
   window.addResults = addResults;
 
   // =========================================================
@@ -660,11 +1397,33 @@
     dom.mruMenu = document.getElementById('mru-menu');
     dom.aiSplitPane = document.getElementById('ai-split-pane');
     dom.aiResizer = document.getElementById('ai-resizer');
+    dom.aiPaneBody = document.getElementById('ai-pane-body');
+    dom.aiConfigWarning = document.getElementById('ai-config-warning');
+    dom.aiConfigMissingList = document.getElementById('ai-config-missing-list');
+    dom.aiMessages = document.getElementById('ai-messages');
+    dom.aiPromptInput = document.getElementById('ai-prompt-input');
+    dom.aiIncludeContext = document.getElementById('ai-include-context');
+    dom.aiContextLabel = document.getElementById('ai-context-label');
+    dom.aiStatusText = document.getElementById('ai-status-text');
+    dom.btnAiSend = document.getElementById('btn-ai-send');
+    dom.btnAiCancel = document.getElementById('btn-ai-cancel');
+    dom.btnAiExplain = document.getElementById('btn-ai-explain');
+    dom.btnAiRefactor = document.getElementById('btn-ai-refactor');
+    dom.btnAiClear = document.getElementById('btn-ai-clear');
+    dom.btnAiSettings = document.getElementById('btn-ai-settings');
+    dom.btnAiOpenSettings = document.getElementById('btn-ai-open-settings');
     dom.cmThemeLink = document.getElementById('cm-theme-link');
     dom.aboutVersion = document.getElementById('about-version');
     dom.aboutLicense = document.getElementById('about-license');
 
     // Preferences
+    dom.preferencesOffcanvas = document.getElementById('preferences-offcanvas');
+    dom.prefAiSection = document.getElementById('pref-ai-section');
+    dom.prefAiStatusBadge = document.getElementById('pref-ai-status-badge');
+    dom.prefAiApiUrl = document.getElementById('pref-ai-api-url');
+    dom.prefAiApiKey = document.getElementById('pref-ai-api-key');
+    dom.prefAiModel = document.getElementById('pref-ai-model');
+    dom.btnToggleAiKey = document.getElementById('btn-toggle-ai-key');
     dom.prefUiTheme = document.getElementById('pref-ui-theme');
     dom.prefEditorTheme = document.getElementById('pref-editor-theme');
     dom.prefFontSize = document.getElementById('pref-font-size');
@@ -918,6 +1677,20 @@
     // AI split pane controls
     dom.btnToggleAi.addEventListener('click', () => setAiOpen(!state.aiOpen));
     document.getElementById('btn-close-ai').addEventListener('click', () => setAiOpen(false));
+    dom.btnAiClear.addEventListener('click', clearAiChat);
+    dom.btnAiSettings.addEventListener('click', openAiSettings);
+    dom.btnAiOpenSettings.addEventListener('click', openAiSettings);
+    dom.btnAiSend.addEventListener('click', handleAiSendFromInput);
+    dom.btnAiCancel.addEventListener('click', cancelAiRequest);
+    dom.btnAiExplain.addEventListener('click', () => handleAiQuickAction('explain'));
+    dom.btnAiRefactor.addEventListener('click', () => handleAiQuickAction('refactor'));
+
+    dom.aiPromptInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleAiSendFromInput();
+      }
+    });
 
     // Language selector (per-tab)
     dom.langSelect.addEventListener('change', () => {
@@ -951,6 +1724,7 @@
       dom.prefFontSize.value = val;
       state.editor.getWrapperElement().style.fontSize = val + 'pt';
       state.editor.refresh();
+      updateAiSnippetEditorsFontSize(val);
       saveSetting('font_size', val);
     });
 
@@ -1042,6 +1816,46 @@
       saveSetting('load_path_2', dom.prefLoadPath2.value.trim());
     });
 
+    // AI BYOK settings bindings (update live on input & persist on change)
+    function syncAiSettingField(key, inputEl) {
+      const val = inputEl.value.trim();
+      state.settings[key] = val;
+      updateAiConfigUi();
+      saveSetting(key, val);
+    }
+
+    dom.prefAiApiUrl.addEventListener('input', () => {
+      state.settings.ai_api_url = dom.prefAiApiUrl.value.trim();
+      updateAiConfigUi();
+    });
+    dom.prefAiApiUrl.addEventListener('change', () => {
+      syncAiSettingField('ai_api_url', dom.prefAiApiUrl);
+    });
+
+    dom.prefAiApiKey.addEventListener('input', () => {
+      state.settings.ai_api_key = dom.prefAiApiKey.value.trim();
+      updateAiConfigUi();
+    });
+    dom.prefAiApiKey.addEventListener('change', () => {
+      syncAiSettingField('ai_api_key', dom.prefAiApiKey);
+    });
+
+    dom.prefAiModel.addEventListener('input', () => {
+      state.settings.ai_model = dom.prefAiModel.value.trim();
+      updateAiConfigUi();
+    });
+    dom.prefAiModel.addEventListener('change', () => {
+      syncAiSettingField('ai_model', dom.prefAiModel);
+    });
+
+    dom.btnToggleAiKey.addEventListener('click', () => {
+      const isPassword = dom.prefAiApiKey.type === 'password';
+      dom.prefAiApiKey.type = isPassword ? 'text' : 'password';
+      dom.btnToggleAiKey.innerHTML = isPassword
+        ? '<i class="bi bi-eye-slash"></i>'
+        : '<i class="bi bi-eye"></i>';
+    });
+
     document.getElementById('btn-reset-settings').addEventListener('click', () => {
       callSketchup('reset_settings');
     });
@@ -1049,6 +1863,7 @@
     // Resize CodeMirror smoothly on window resize
     window.addEventListener('resize', () => {
       if (state.editor) state.editor.refresh();
+      if (state.aiOpen) refreshAiSnippetEditors();
     });
   }
 
