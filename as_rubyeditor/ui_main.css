@@ -19,6 +19,13 @@ body {
   font-size: var(--rce-ui-font-size);
 }
 
+/* Override Modus Bootstrap's thin scrollbar rule so all scrollbars use normal native width */
+html,
+body,
+body :not(body) {
+  scrollbar-width: auto;
+}
+
 /* Top menubar */
 #main-navbar {
   min-height: 32px;
@@ -94,6 +101,10 @@ body {
   border-bottom: none;
   flex-wrap: nowrap;
   gap: 0.2rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 #editor-tabs .nav-link {
@@ -140,6 +151,8 @@ body {
 #btn-new-tab {
   padding: 0.2rem 0.45rem;
   margin-bottom: 0.2rem;
+  margin-left: auto;
+  flex-shrink: 0;
   font-size: var(--rce-ui-font-size);
   line-height: 1;
 }

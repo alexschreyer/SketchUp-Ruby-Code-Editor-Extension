@@ -48,12 +48,13 @@ History:        1.0 (2/3/2010):
                 5.0 (12/18/2026):
                   - Replaced jQuery UI with locally bundled Bootstrap 5, Trimble Modus, and Bootstrap Icons
                   - Migrated UI::WebDialog to UI::HtmlDialog (SketchUp 2017+) and updated to modern coding standards
-                  - Added multi-file tab support with independent undo/redo history and unsaved-change indicators
+                  - Added multi-file tab support with independent undo/redo history, unsaved-change indicators, and right-aligned borderless new-tab button
                   - Added collapsible, resizable Output Console capturing $stdout, $stderr, return values, and selection/attribute inspection
-                  - Added slide-in, resizable AI Coding Helper split pane ready for future AI integration
-                  - Added responsive action bar above console (icon-only fallback on narrow widths), unified UI font sizing, and system-native UI/code fonts (9pt default)
+                  - Added slide-in, full-height, resizable AI Coding Helper split pane with BYOK OpenAI-compatible chat, CodeMirror-formatted snippets, Explain/Refactor quick actions, and cursor insertion
+                  - Added responsive action bar above console (icon-only fallback on narrow widths), unified UI font sizing, normal-width native scrollbars, and system-native UI/code fonts (9pt default)
                   - Exposed expanded CodeMirror preferences and all standard CodeMirror 5 editor themes (loaded dynamically)
-                  - Persisted settings and MRU list in SketchUp defaults with Reset Extension Settings option
+                  - Persisted settings and MRU list (Base64-encoded for reliable SketchUp defaults storage) with Reset Extension Settings option
+                  - Updated app icons in standard SketchUp formats (SVG, PDF, and 16/24/128px transparent PNGs)
                   - Moved menu to Extensions (Plugins) and added Support this Extension and SketchUp API Documentation links
                   - Loaded full license text dynamically from license.txt in the About dialog and ensured safe UTF-8 file reading
                   - Refreshed SketchUp Ruby API syntax highlighting and autocomplete keywords

@@ -801,7 +801,7 @@
       lineNumbers: true,
       lineWrapping: true,
       viewportMargin: Infinity,
-      scrollbarStyle: 'simple'
+      scrollbarStyle: 'native'
     });
     cm.getWrapperElement().style.fontSize = fontSize + 'pt';
     state.aiSnippetEditors.push(cm);
@@ -1485,7 +1485,7 @@
       matchBrackets: true,
       autoCloseBrackets: true,
       highlightSelectionMatches: { showToken: /\w/, annotateScrollbar: true },
-      scrollbarStyle: 'simple',
+      scrollbarStyle: 'native',
       gutters: ['CodeMirror-linenumbers', 'CodeMirror-foldgutter'],
       foldGutter: {
         rangeFinder: new CodeMirror.fold.combine(CodeMirror.fold.brace, CodeMirror.fold.indent)

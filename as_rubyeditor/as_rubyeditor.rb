@@ -9,6 +9,7 @@ require 'sketchup'
 require 'json'
 require 'stringio'
 require 'uri'
+require 'base64'
 
 
 # =========================
@@ -107,11 +108,18 @@ module AS_Extensions
       raw = Sketchup.read_default(@extname, 'mru', nil)
       mru = []
 
-      if raw.is_a?(String) && !raw.empty?
+      if raw.is_a?(Array)
+        mru = raw.select { |p| p.is_a?(String) && !p.empty? }
+      elsif raw.is_a?(String) && !raw.empty?
         begin
-          parsed = JSON.parse(raw)
+          json_str = if raw.lstrip.start_with?('[')
+                       raw
+                     else
+                       Base64.strict_decode64(raw).force_encoding('UTF-8')
+                     end
+          parsed = JSON.parse(json_str)
           mru = parsed.select { |p| p.is_a?(String) && !p.empty? } if parsed.is_a?(Array)
-        rescue JSON::ParserError
+        rescue ArgumentError, JSON::ParserError
           mru = []
         end
       elsif raw.nil?
@@ -120,7 +128,10 @@ module AS_Extensions
           legacy = Sketchup.read_default('as_RubyCodeEditor', "mru#{i}", '')
           mru << legacy if legacy.is_a?(String) && !legacy.empty?
         end
-        Sketchup.write_default(@extname, 'mru', JSON.generate(mru)) unless mru.empty?
+        unless mru.empty?
+          encoded = Base64.strict_encode64(JSON.generate(mru.first(5)))
+          Sketchup.write_default(@extname, 'mru', encoded)
+        end
       end
 
       mru.first(5)
@@ -134,7 +145,8 @@ module AS_Extensions
       mru.delete(normalized)
       mru.unshift(normalized)
       mru = mru.first(5)
-      Sketchup.write_default(@extname, 'mru', JSON.generate(mru))
+      encoded = Base64.strict_encode64(JSON.generate(mru))
+      Sketchup.write_default(@extname, 'mru', encoded)
       Sketchup.write_default(@extname, 'last_file', normalized)
       mru
     end # self.update_mru
