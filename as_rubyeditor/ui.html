@@ -1,40 +1,660 @@
-<!DOCTYPE HTML>
-<html>
-
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
   <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ruby Code Editor</title>
 
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <meta http-equiv="Content-Script-Type" content="text/javascript">
-    <!-- Use compatibility mode in IE to allow for newer features -->
-    <meta http-equiv="x-ua-compatible" content="IE=edge">
+    <!-- Local Modus Bootstrap & Icons -->
+    <link rel="stylesheet" href="vendor/modus-bootstrap/modus-bootstrap.min.css" />
+    <link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.min.css" />
 
-    <!-- Codemirror styles -->
-    <link rel="stylesheet" href="codemirror5/lib/codemirror.css">
-    <link rel="stylesheet" href="codemirror5/theme/ambiance.css">
-    <link rel="stylesheet" href="codemirror5/theme/eclipse.css">
-    <link rel="stylesheet" href="codemirror5/addon/hint/show-hint.css">
-    <link rel="stylesheet" href="codemirror5/addon/scroll/simplescrollbars.css">
-    <link rel="stylesheet" href="codemirror5/addon/dialog/dialog.css">
-    <link rel="stylesheet" href="codemirror5/addon/search/matchesonscrollbar.css">
-    <link rel="stylesheet" href="codemirror5/addon/fold/foldgutter.css">
+    <!-- Local CodeMirror 5 styles & active theme (switched dynamically) -->
+    <link rel="stylesheet" href="codemirror5/lib/codemirror.css" />
+    <link id="cm-theme-link" rel="stylesheet" href="codemirror5/theme/eclipse.css" />
+    <link rel="stylesheet" href="codemirror5/addon/hint/show-hint.css" />
+    <link rel="stylesheet" href="codemirror5/addon/scroll/simplescrollbars.css" />
+    <link rel="stylesheet" href="codemirror5/addon/dialog/dialog.css" />
+    <link rel="stylesheet" href="codemirror5/addon/search/matchesonscrollbar.css" />
+    <link rel="stylesheet" href="codemirror5/addon/fold/foldgutter.css" />
 
-    <!-- Main and jQuery UI styles -->
-    <link rel="stylesheet" href="ui_main.css">
-    <link rel="stylesheet" class="switcher" href="jquery-ui/light/jquery-ui.css">
+    <!-- Custom Editor UI styles -->
+    <link rel="stylesheet" href="ui_main.css" />
+  </head>
 
-    <!-- Main and jQuery scripts -->
-    <script type="text/javascript">
-      // Try to catch all IE errors and prevent display
-      window.onerror = function (e) { return true; };
-    </script>
-    <script src="jquery-ui/js/jquery-3.7.0.min.js"></script>
-    <script src="jquery-ui/js/jquery-ui-1.13.2.min.js"></script>
-    <script src="jquery-ui/js/jquery.cookie.js"></script>
-    <script src="ui.js"></script>
+  <body class="d-flex flex-column vh-100 overflow-hidden">
+    <!-- Top Menu Bar -->
+    <nav id="main-navbar" class="navbar navbar-expand bg-body-tertiary border-bottom py-0 px-2 flex-shrink-0">
+      <div class="container-fluid p-0">
+        <span class="navbar-brand fw-bold me-2 py-1 d-flex align-items-center gap-1">
+          <i class="bi bi-gem text-primary"></i>
+          <span>RCE</span>
+        </span>
 
-    <!-- Codemirror scripts -->
+        <ul class="navbar-nav me-auto">
+          <!-- File Menu -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="menu-file" role="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+              File
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="menu-file">
+              <li>
+                <a class="dropdown-item" href="#" id="action-new" title="Open a new untitled tab with default Ruby snippet.">
+                  <span><i class="bi bi-file-earmark-plus me-2"></i>New Tab</span>
+                  <span class="shortcut-hint">Ctrl+N</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-open" title="Open a file into a tab.">
+                  <span><i class="bi bi-folder2-open me-2"></i>Open...</span>
+                  <span class="shortcut-hint">Ctrl+O</span>
+                </a>
+              </li>
+              <li class="dropdown-submenu">
+                <a class="dropdown-item dropdown-toggle" href="#" id="action-open-recent" title="Open from recently used files.">
+                  <span><i class="bi bi-clock-history me-2"></i>Open Recent</span>
+                </a>
+                <ul class="dropdown-menu" id="mru-menu">
+                  <li><span class="dropdown-item-text text-body-secondary small">No recent files</span></li>
+                </ul>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-save" title="Save current tab.">
+                  <span><i class="bi bi-floppy me-2"></i>Save</span>
+                  <span class="shortcut-hint">Ctrl+S</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-save-as" title="Save current tab to a new path.">
+                  <span><i class="bi bi-floppy2 me-2"></i>Save As...</span>
+                  <span class="shortcut-hint">Ctrl+Shift+S</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-close-tab" title="Close the current tab.">
+                  <span><i class="bi bi-x-square me-2"></i>Close Tab</span>
+                  <span class="shortcut-hint">Ctrl+W</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-print" title="Print code with current syntax highlighting.">
+                  <span><i class="bi bi-printer me-2"></i>Print Code</span>
+                  <span class="shortcut-hint">Ctrl+P</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-exit" title="Close this editor window.">
+                  <span><i class="bi bi-box-arrow-right me-2"></i>Exit Editor</span>
+                  <span class="shortcut-hint">Ctrl+F4</span>
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Edit Menu -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="menu-edit" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              Edit
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="menu-edit">
+              <li>
+                <a class="dropdown-item" href="#" id="action-undo-edit">
+                  <span><i class="bi bi-arrow-counterclockwise me-2"></i>Undo</span>
+                  <span class="shortcut-hint">Ctrl+Z</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-redo-edit">
+                  <span><i class="bi bi-arrow-clockwise me-2"></i>Redo</span>
+                  <span class="shortcut-hint">Ctrl+Y</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-find">
+                  <span><i class="bi bi-search me-2"></i>Find</span>
+                  <span class="shortcut-hint">Ctrl+F</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-find-next">
+                  <span><i class="bi bi-arrow-down me-2"></i>Find Next</span>
+                  <span class="shortcut-hint">Ctrl+G</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-find-prev">
+                  <span><i class="bi bi-arrow-up me-2"></i>Find Previous</span>
+                  <span class="shortcut-hint">Ctrl+Shift+G</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-replace">
+                  <span><i class="bi bi-arrow-left-right me-2"></i>Replace</span>
+                  <span class="shortcut-hint">Ctrl+Shift+F</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-replace-all">
+                  <span><i class="bi bi-arrow-repeat me-2"></i>Replace All</span>
+                  <span class="shortcut-hint">Ctrl+Shift+R</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-clear-search">
+                  <span><i class="bi bi-eraser me-2"></i>Clear Search</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-jump-line">
+                  <span><i class="bi bi-list-ol me-2"></i>Jump to Line</span>
+                  <span class="shortcut-hint">Alt+G</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-edit-default" title="Edit the default template code used for File > New Tab.">
+                  <span><i class="bi bi-file-code me-2"></i>Edit Default Code</span>
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Run Menu -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="menu-run" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              Run
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="menu-run">
+              <li>
+                <a class="dropdown-item" href="#" id="action-run">
+                  <span><i class="bi bi-play-fill me-2"></i>Run Code</span>
+                  <span class="shortcut-hint">Ctrl+R</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-su-undo">
+                  <span><i class="bi bi-arrow-90deg-left me-2"></i>Undo SketchUp Step</span>
+                  <span class="shortcut-hint">Ctrl+U</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-run-file">
+                  <span><i class="bi bi-file-earmark-play me-2"></i>Run (Load) External File...</span>
+                  <span class="shortcut-hint">Ctrl+L</span>
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Selection Menu -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="menu-selection" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              Selection
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="menu-selection">
+              <li>
+                <a class="dropdown-item" href="#" id="action-sel-props">
+                  <span><i class="bi bi-card-list me-2"></i>List Properties</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-sel-attrs">
+                  <span><i class="bi bi-tags me-2"></i>List Attributes</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-sel-ids">
+                  <span><i class="bi bi-pin-angle me-2"></i>Insert ID Reference(s)</span>
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Tools Menu -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="menu-tools" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              Tools
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="menu-tools">
+              <li>
+                <a class="dropdown-item" href="#" id="action-ruby-console">
+                  <span><i class="bi bi-terminal me-2"></i>Show Ruby Console</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-plugin-folder">
+                  <span><i class="bi bi-folder-symlink me-2"></i>Open Plugin/Extension Folder</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-toggle-console">
+                  <span><i class="bi bi-layout-text-window-reverse me-2"></i>Toggle Output Console</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-toggle-ai">
+                  <span><i class="bi bi-stars me-2"></i>Toggle AI Helper</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" data-bs-toggle="offcanvas" data-bs-target="#preferences-offcanvas">
+                  <span><i class="bi bi-gear me-2"></i>Preferences...</span>
+                </a>
+              </li>
+            </ul>
+          </li>
+
+          <!-- Help Menu -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="menu-help" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              Help
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="menu-help">
+              <li>
+                <a class="dropdown-item" href="#" id="action-help">
+                  <span><i class="bi bi-question-circle me-2"></i>Help</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-api-docs">
+                  <span><i class="bi bi-book me-2"></i>SketchUp API Documentation</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#shortcuts-modal">
+                  <span><i class="bi bi-keyboard me-2"></i>Keyboard Shortcuts</span>
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="#" id="action-support">
+                  <span><i class="bi bi-heart me-2"></i>Support this Extension</span>
+                </a>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#about-modal">
+                  <span><i class="bi bi-info-circle me-2"></i>About</span>
+                </a>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </nav>
+
+    <!-- Multi-file Tab Strip -->
+    <div id="editor-tabs-bar">
+      <ul id="editor-tabs" class="nav nav-tabs" role="tablist"></ul>
+      <button id="btn-new-tab" type="button" class="btn btn-sm btn-outline-secondary" title="New Tab (Ctrl+N)">
+        <i class="bi bi-plus-lg"></i>
+      </button>
+    </div>
+
+    <!-- Main Workspace: Editor Pane + Slide-in AI Split Window -->
+    <div id="workspace">
+      <div id="editor-pane">
+        <div id="editor-container"></div>
+
+        <!-- Action & Status Bar -->
+        <div id="action-bar">
+          <div id="action-bar-left">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Run and Undo">
+              <button id="btn-run" type="button" class="btn btn-primary" title="Run Code in SketchUp (Ctrl+R)">
+                <i class="bi bi-play-fill"></i><span class="btn-label">Run</span>
+              </button>
+              <button id="btn-undo" type="button" class="btn btn-secondary" title="Undo last SketchUp step (Ctrl+U)">
+                <i class="bi bi-arrow-90deg-left"></i><span class="btn-label">Undo</span>
+              </button>
+            </div>
+            <span id="running-indicator" class="text-primary small d-none">
+              <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span><span class="btn-label">Running...</span>
+            </span>
+          </div>
+
+          <div id="file-status">
+            <span id="file-name-badge" class="badge text-bg-secondary" title="">untitled.rb</span>
+            <span id="cursor-pos" class="text-body-secondary small">Ln 1, Col 1</span>
+          </div>
+
+          <div id="action-bar-right">
+            <select id="lang-select" class="form-select form-select-sm w-auto" title="Syntax highlighter language">
+              <option value="none">Plain Text</option>
+              <option value="ruby" selected>Ruby</option>
+              <option value="htmlmixed">HTML</option>
+              <option value="javascript">JavaScript</option>
+              <option value="css">CSS</option>
+              <option value="xml">XML</option>
+            </select>
+
+            <button id="btn-toggle-ai" type="button" class="btn btn-sm btn-outline-secondary" title="Toggle AI Helper split pane">
+              <i class="bi bi-stars"></i><span class="btn-label">AI Helper</span>
+            </button>
+
+            <button id="btn-toggle-console" type="button" class="btn btn-sm btn-outline-secondary" title="Toggle Output Console">
+              <i class="bi bi-terminal"></i><span class="btn-label">Console</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Output Console Drawer -->
+        <div id="console-drawer">
+          <div id="console-resizer" title="Drag to resize console"></div>
+          <div id="console-header">
+            <span class="fw-semibold"><i class="bi bi-terminal me-1"></i>Output Console</span>
+            <div class="d-flex align-items-center gap-1">
+              <button id="btn-clear-console" type="button" class="btn btn-sm btn-link text-decoration-none p-0 px-1" title="Clear console output">
+                <i class="bi bi-trash3"></i> Clear
+              </button>
+              <button id="btn-close-console" type="button" class="btn-close" aria-label="Close console"></button>
+            </div>
+          </div>
+          <div id="results" tabindex="0"></div>
+        </div>
+      </div>
+
+      <!-- Slide-in AI Helper Split Window -->
+      <aside id="ai-split-pane" class="position-relative" aria-label="AI Coding Helper">
+        <div id="ai-resizer" title="Drag to resize AI Helper"></div>
+        <div id="ai-pane-header">
+          <span class="fw-semibold d-flex align-items-center gap-2">
+            <i class="bi bi-stars text-primary"></i>
+            <span>AI Coding Helper</span>
+          </span>
+          <button id="btn-close-ai" type="button" class="btn-close btn-sm" aria-label="Close AI Helper"></button>
+        </div>
+        <div id="ai-pane-body">
+          <div id="ai-messages" class="d-flex flex-column gap-2">
+            <div class="card border-secondary-subtle">
+              <div class="card-body p-3">
+                <h6 class="card-title mb-2">AI Assistant Slot Ready</h6>
+                <p class="card-text small text-body-secondary mb-2">
+                  This slide-in split pane is prepared for integrating an AI coding helper alongside your SketchUp Ruby editor.
+                </p>
+                <ul class="small text-body-secondary mb-0 ps-3">
+                  <li>Generate SketchUp Ruby scripts from prompts</li>
+                  <li>Explain or refactor code in the active tab</li>
+                  <li>Insert generated snippets directly at the cursor</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="ai-pane-footer">
+          <textarea id="ai-prompt-input" class="form-control form-control-sm mb-2" rows="3" placeholder="Ask the AI Coding Helper... (integration coming soon)"></textarea>
+          <div class="d-flex justify-content-between align-items-center">
+            <small class="text-body-secondary">Active tab context ready</small>
+            <button id="btn-ai-send" type="button" class="btn btn-sm btn-primary" disabled title="AI backend not yet configured">
+              <i class="bi bi-send me-1"></i>Send
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Preferences Offcanvas -->
+    <div id="preferences-offcanvas" class="offcanvas offcanvas-end shadow" data-bs-backdrop="false" tabindex="-1" aria-labelledby="preferences-label">
+      <div class="offcanvas-header border-bottom">
+        <h5 class="offcanvas-title" id="preferences-label"><i class="bi bi-gear me-2"></i>Preferences</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+      </div>
+      <div class="offcanvas-body">
+        <h6 class="text-uppercase text-body-secondary small fw-bold mb-2">Appearance</h6>
+        <div class="mb-3">
+          <label for="pref-ui-theme" class="form-label form-label-sm">UI Theme Mode</label>
+          <select id="pref-ui-theme" class="form-select form-select-sm">
+            <option value="auto">Auto (System)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label for="pref-editor-theme" class="form-label form-label-sm">Editor Color Theme</label>
+          <select id="pref-editor-theme" class="form-select form-select-sm">
+            <optgroup label="Light Themes">
+              <option value="default">Default</option>
+              <option value="3024-day">3024 Day</option>
+              <option value="base16-light">Base16 Light</option>
+              <option value="duotone-light">Duotone Light</option>
+              <option value="eclipse">Eclipse</option>
+              <option value="elegant">Elegant</option>
+              <option value="mdn-like">MDN-like</option>
+              <option value="neat">Neat</option>
+              <option value="neo">Neo</option>
+              <option value="paraiso-light">Paraiso Light</option>
+              <option value="solarized light">Solarized Light</option>
+              <option value="ttcn">TTCN</option>
+              <option value="xq-light">XQ Light</option>
+              <option value="yeti">Yeti</option>
+            </optgroup>
+            <optgroup label="Dark Themes">
+              <option value="3024-night">3024 Night</option>
+              <option value="abcdef">ABCDEF</option>
+              <option value="ambiance">Ambiance</option>
+              <option value="base16-dark">Base16 Dark</option>
+              <option value="bespin">Bespin</option>
+              <option value="blackboard">Blackboard</option>
+              <option value="cobalt">Cobalt</option>
+              <option value="colorforth">Colorforth</option>
+              <option value="dracula">Dracula</option>
+              <option value="duotone-dark">Duotone Dark</option>
+              <option value="erlang-dark">Erlang Dark</option>
+              <option value="hopscotch">Hopscotch</option>
+              <option value="icecoder">Icecoder</option>
+              <option value="isotope">Isotope</option>
+              <option value="lesser-dark">Lesser Dark</option>
+              <option value="liquibyte">Liquibyte</option>
+              <option value="material">Material</option>
+              <option value="mbo">MBO</option>
+              <option value="midnight">Midnight</option>
+              <option value="monokai">Monokai</option>
+              <option value="night">Night</option>
+              <option value="panda-syntax">Panda Syntax</option>
+              <option value="paraiso-dark">Paraiso Dark</option>
+              <option value="pastel-on-dark">Pastel on Dark</option>
+              <option value="railscasts">Railscasts</option>
+              <option value="rubyblue">Rubyblue</option>
+              <option value="seti">Seti</option>
+              <option value="solarized dark">Solarized Dark</option>
+              <option value="the-matrix">The Matrix</option>
+              <option value="tomorrow-night-bright">Tomorrow Night Bright</option>
+              <option value="tomorrow-night-eighties">Tomorrow Night Eighties</option>
+              <option value="twilight">Twilight</option>
+              <option value="vibrant-ink">Vibrant Ink</option>
+              <option value="xq-dark">XQ Dark</option>
+              <option value="zenburn">Zenburn</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label for="pref-font-size" class="form-label form-label-sm">Font Size (pt)</label>
+            <input type="number" class="form-control form-control-sm" id="pref-font-size" min="8" max="24" value="9" />
+          </div>
+          <div class="col-6">
+            <label for="pref-indent-size" class="form-label form-label-sm">Indent Size</label>
+            <select id="pref-indent-size" class="form-select form-select-sm">
+              <option value="2">2 Spaces</option>
+              <option value="4">4 Spaces</option>
+              <option value="8">8 Spaces</option>
+            </select>
+          </div>
+        </div>
+
+        <hr />
+        <h6 class="text-uppercase text-body-secondary small fw-bold mb-2">Code Editor</h6>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-indent-tabs" />
+          <label class="form-check-label small" for="pref-indent-tabs">Indent with tabs</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-smart-indent" />
+          <label class="form-check-label small" for="pref-smart-indent">Smart indenting (language dependent)</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-line-numbers" checked />
+          <label class="form-check-label small" for="pref-line-numbers">Show line numbers</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-line-wrapping" checked />
+          <label class="form-check-label small" for="pref-line-wrapping">Wrap long lines</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-active-line" checked />
+          <label class="form-check-label small" for="pref-active-line">Highlight active line</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-match-brackets" checked />
+          <label class="form-check-label small" for="pref-match-brackets">Highlight matching brackets</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-auto-close-brackets" checked />
+          <label class="form-check-label small" for="pref-auto-close-brackets">Auto-close brackets &amp; quotes</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-code-folding" checked />
+          <label class="form-check-label small" for="pref-code-folding">Show code folding gutter</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-highlight-matches" checked />
+          <label class="form-check-label small" for="pref-highlight-matches">Highlight matching selection</label>
+        </div>
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" id="pref-trailing-space" />
+          <label class="form-check-label small" for="pref-trailing-space">Show trailing whitespace</label>
+        </div>
+
+        <hr />
+        <h6 class="text-uppercase text-body-secondary small fw-bold mb-2">SketchUp &amp; Files</h6>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="pref-save-backup" checked />
+          <label class="form-check-label small" for="pref-save-backup">Always save backup file (.bak)</label>
+        </div>
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" id="pref-single-undo" checked />
+          <label class="form-check-label small" for="pref-single-undo">Wrap entire code run in single undo</label>
+        </div>
+
+        <div class="mb-2">
+          <label for="pref-load-path-1" class="form-label form-label-sm">Ruby Search Path 1 (<code>$LOAD_PATH</code>)</label>
+          <input type="text" class="form-control form-control-sm" id="pref-load-path-1" placeholder="e.g., C:/RubyLibs" />
+        </div>
+        <div class="mb-3">
+          <label for="pref-load-path-2" class="form-label form-label-sm">Ruby Search Path 2 (<code>$LOAD_PATH</code>)</label>
+          <input type="text" class="form-control form-control-sm" id="pref-load-path-2" placeholder="e.g., C:/MyScripts" />
+        </div>
+
+        <div class="d-grid mt-3">
+          <button id="btn-reset-settings" type="button" class="btn btn-sm btn-outline-danger">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Settings to Defaults
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="shortcuts-modal" class="modal fade" tabindex="-1" aria-labelledby="shortcuts-label" aria-hidden="true">
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="shortcuts-label"><i class="bi bi-keyboard me-2"></i>Editor Keyboard Shortcuts</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-3 small">
+              <div class="col-md-6">
+                <h6 class="fw-bold">Files &amp; Tabs</h6>
+                <ul class="list-unstyled mb-3">
+                  <li><strong>Ctrl/Cmd + N</strong> : New Tab</li>
+                  <li><strong>Ctrl/Cmd + O</strong> : Open File</li>
+                  <li><strong>Ctrl/Cmd + S</strong> : Save</li>
+                  <li><strong>Ctrl/Cmd + Shift + S</strong> : Save As</li>
+                  <li><strong>Ctrl/Cmd + W</strong> : Close Tab</li>
+                  <li><strong>Ctrl/Cmd + P</strong> : Print Code</li>
+                  <li><strong>Ctrl/Cmd + F4</strong> : Exit Editor</li>
+                </ul>
+                <h6 class="fw-bold">Run &amp; SketchUp</h6>
+                <ul class="list-unstyled mb-0">
+                  <li><strong>Ctrl/Cmd + R</strong> : Run Code</li>
+                  <li><strong>Ctrl/Cmd + U</strong> : Undo SketchUp Step</li>
+                  <li><strong>Ctrl/Cmd + L</strong> : Run (Load) External File</li>
+                </ul>
+              </div>
+              <div class="col-md-6">
+                <h6 class="fw-bold">Editing</h6>
+                <ul class="list-unstyled mb-3">
+                  <li><strong>Ctrl/Cmd + Space</strong> : SketchUp Ruby Autocomplete</li>
+                  <li><strong>Ctrl/Cmd + Z</strong> / <strong>Y</strong> : Undo / Redo</li>
+                  <li><strong>Tab</strong> / <strong>Shift + Tab</strong> : Indent / Unindent</li>
+                  <li><strong>Ctrl/Cmd + Q</strong> : Fold / Unfold Code</li>
+                </ul>
+                <h6 class="fw-bold">Search &amp; Navigation</h6>
+                <ul class="list-unstyled mb-0">
+                  <li><strong>Ctrl/Cmd + F</strong> : Find</li>
+                  <li><strong>Alt + F</strong> : Persistent Search</li>
+                  <li><strong>Ctrl/Cmd + G</strong> : Find Next</li>
+                  <li><strong>Ctrl/Cmd + Shift + G</strong> : Find Previous</li>
+                  <li><strong>Ctrl/Cmd + Shift + F</strong> : Replace</li>
+                  <li><strong>Ctrl/Cmd + Shift + R</strong> : Replace All</li>
+                  <li><strong>Alt + G</strong> : Jump to Line</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- About Modal -->
+    <div id="about-modal" class="modal fade" tabindex="-1" aria-labelledby="about-label" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="about-label">About Ruby Code Editor</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="d-flex align-items-start gap-3 mb-3">
+              <img src="img/tb_rubyeditor_128.png" alt="Ruby Code Editor" width="72" height="72" class="flex-shrink-0 rounded" />
+              <div>
+                <h5 class="mb-1">SketchUp Ruby Code Editor</h5>
+                <div class="small text-body-secondary">Version <span id="about-version">5.0</span></div>
+                <div class="small fw-semibold">By Alexander C. Schreyer (alexschreyer.net)</div>
+              </div>
+            </div>
+            <p class="small mb-2">
+              This code editor lets you write, manage, and execute Ruby scripts directly inside SketchUp to create geometry, automate workflows, or inspect model entities.
+            </p>
+            <label for="about-license" class="form-label form-label-sm fw-semibold mb-1">License</label>
+            <pre id="about-license" class="border rounded p-2 mb-0 bg-body-tertiary text-body-secondary"></pre>
+          </div>
+          <div class="modal-footer justify-content-between">
+            <button id="btn-about-support" type="button" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-heart me-1"></i>Support this Extension
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Local Bootstrap JS -->
+    <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+
+    <!-- Local CodeMirror 5 Core & Addons -->
     <script src="codemirror5/lib/codemirror.js"></script>
     <script src="codemirror5/addon/edit/matchbrackets.js"></script>
+    <script src="codemirror5/addon/edit/closebrackets.js"></script>
+    <script src="codemirror5/addon/edit/trailingspace.js"></script>
     <script src="codemirror5/addon/hint/show-hint.js"></script>
     <script src="codemirror5/addon/hint/suruby-hint.js"></script>
     <script src="codemirror5/addon/selection/active-line.js"></script>
@@ -43,6 +663,7 @@
     <script src="codemirror5/addon/dialog/dialog.js"></script>
     <script src="codemirror5/addon/search/searchcursor.js"></script>
     <script src="codemirror5/addon/search/search.js"></script>
+    <script src="codemirror5/addon/search/match-highlighter.js"></script>
     <script src="codemirror5/addon/search/matchesonscrollbar.js"></script>
     <script src="codemirror5/addon/search/jump-to-line.js"></script>
     <script src="codemirror5/addon/fold/foldcode.js"></script>
@@ -52,386 +673,14 @@
     <script src="codemirror5/addon/fold/xml-fold.js"></script>
     <script src="codemirror5/addon/fold/comment-fold.js"></script>
 
-    <!-- Codemirror modes -->
+    <!-- Local CodeMirror 5 Modes (dependencies before htmlmixed) -->
+    <script src="codemirror5/mode/xml/xml.js"></script>
+    <script src="codemirror5/mode/javascript/javascript.js"></script>
     <script src="codemirror5/mode/css/css.js"></script>
     <script src="codemirror5/mode/htmlmixed/htmlmixed.js"></script>
-    <script src="codemirror5/mode/javascript/javascript.js"></script>
-    <script src="codemirror5/mode/xml/xml.js"></script>
     <script src="codemirror5/mode/ruby/ruby.js"></script>
 
-    <title>Ruby Code Editor</title>
-
-  </head>
-
-  <body>
-
-  <div id="wrap">
-
-    <div id="nav">
-
-      <ul id="menu" accesskey="m">
-        <li><a href="#">File</a>
-          <ul>
-          	<li><a href="#" onClick="cb_new();"
-              title="Close current file and show default Ruby code snippet. (Ctrl/Cmd+N)">
-              <span class="ui-icon ui-icon-document"></span><u>N</u>ew</a></li>
-            <li><a href="#" onClick="cb_open();"
-              title="Open a file. (Ctrl/Cmd+O)">
-              <span class="ui-icon ui-icon-folder-open"></span><u>O</u>pen...</a></li>
-            <li><a href="#"
-              title="Open from a list of last used files.">
-              <span class="ui-icon ui-icon-folder-open"></span>Open Recent</a>
-              <ul id="mru">
-                <li><a href="#">Last opened files will appear here</a></li>
-              </ul>
-            </li>
-            <li><a href="#" onClick="cb_save();"
-              title="Quick save current file. (Ctrl/Cmd+S)">
-              <span class="ui-icon ui-icon-disk"></span><u>S</u>ave</a></li>
-            <li><a href="#" onClick="cb_save_as();"
-              title="Save current file.">
-              <span class="ui-icon ui-icon-disk"></span>Save As...</a></li>
-            <li>-</li>
-            <li><a href="#" onClick="printEditor();"
-              title="Print code with current syntax highlighter options. (Ctrl/Cmd+P)">
-              <span class="ui-icon ui-icon-print"></span><u>P</u>rint Code</a></li>
-            <li>-</li>
-            <li><a href="#" onClick="cb_quit();"
-              title="Close this editor window. (Ctrl/Cmd+F4)">
-              <span class="ui-icon ui-icon-close"></span>Exit Editor</a></li>
-          </ul>
-        </li>
-        <li><a href="#">Edit</a>
-          <ul>
-          	<li><a href="#" onClick="editor.getDoc().undo()"
-              title="Undo last edit(s). (Ctrl/Cmd+Z)">
-              <span class="ui-icon ui-icon-arrowreturnthick-1-w"></span>Undo</a></li>
-            <li><a href="#" onClick="editor.getDoc().redo()"
-              title="Redo last edit(s).">
-              <span class="ui-icon ui-icon-arrowreturnthick-1-e"></span>Redo</a></li>
-            <li>-</li>
-            <li><a href="#" onClick="editor.execCommand('find')"
-              title="Search in the editor. (Ctrl/Cmd+F)">
-              <span class="ui-icon ui-icon-search"></span><u>F</u>ind</a></li>
-            <li><a href="#" onClick="editor.execCommand('findNext')">Find Next</a></li>
-            <li><a href="#" onClick="editor.execCommand('findPrev')">Find Previous</a></li>
-            <li><a href="#" onClick="editor.execCommand('replace')"
-              title="Search and replace in the editor. (Shift+Ctrl/Cmd+F)">
-              <span class="ui-icon ui-icon-search"></span>Replace</a></li>
-            <li><a href="#" onClick="editor.execCommand('replaceAll')">Replace All</a></li>
-            <li><a href="#" onClick="editor.execCommand('clearSearch')"
-              title="Clear all search highlighting.">
-              Clear Search</a></li>
-            <li>-</li>
-            <li><a href="#" onClick="cb_open('default')"
-              title="Edit the code snippet that comes up when you select 'File > New'.">
-              Edit Default Code</a></li>
-           </ul>
-        </li>
-        <li><a href="#">Run</a>
-          <ul>
-          	<li><a href="#" onClick="cb_exec();"
-              title="Execute code in SketchUp. (Ctrl/Cmd+R)">
-              <span class="ui-icon ui-icon-play"></span><u>R</u>un Code</a></li>
-            <li><a href="#" onClick="cb('undo');"
-              title="Undo last action in SketchUp. (Ctrl/Cmd+U)">
-              <span class="ui-icon ui-icon-arrowreturnthick-1-w"></span><u>U</u>ndo</a></li>
-            <li>-</li>
-            <li><a href="#" onClick="cb('exec_load');"
-              title="Run (Load) External File (ignores editor content). (Ctrl/Cmd+L)">
-              <span class="ui-icon ui-icon-play"></span>Run (<u>L</u>oad) File</a></li>
-          </ul>
-        </li>
-        <li><a href="#">Selection</a>
-          <ul>
-            <li><a href="#" onClick="cb('sel_explore');"
-              title="List available properties for current selection.">
-              <span class="ui-icon ui-icon-search"></span>List Properties</a></li>
-            <li><a href="#" onClick="cb('att_explore');"
-              title="List attributes that are stored with selected entities.">
-              <span class="ui-icon ui-icon-search"></span>List Attributes</a></li>
-            <li><a href="#" onClick="cb('insert_ref');"
-              title="Insert array of IDs or persistent IDs (2017+) at cursor that can be used with find_entity_by_(persistent_)id">
-              <span class="ui-icon ui-icon-pencil"></span>Insert ID Reference(s)</a></li>
-          </ul>
-        </li>
-        <li><a href="#">Tools</a>
-          <ul>
-          	<li><a href="#" onClick="cb('show_console');"
-              title="Open SketchUp's default Ruby Console (e.g. for enhanced error display).">
-              <span class="ui-icon ui-icon-script"></span>Show Ruby Console</a></li>
-            <li><a href="#" onClick="cb('browser')"
-              title="Open browser for a selection of SketchUp Ruby API and Ruby reference websites.">
-              <span class="ui-icon ui-icon-link"></span>Show Reference Browser</a></li>
-            <li><a href="#" onClick="cb('plugin_folder')"
-              title="Open SketchUp's folder that contains your plugin/extension files.">
-              <span class="ui-icon ui-icon-link"></span>Open Plugin/Extension Folder</a></li>
-            <li>-</li>
-          	<li><a href="#" onClick="$('#option-dlg').dialog('open');"
-              title="Show preferences.">
-              <span class="ui-icon ui-icon-gear"></span>Preferences</a></li>
-          </ul>
-        </li>
-        <li><a href="#">Help</a>
-          <ul>
-            <li><a href="#" onClick="cb('help')"
-              title="Opens project page on alexschreyer.net with extension details and discussions.">
-              <span class="ui-icon ui-icon-help"></span>Help</a></li>
-            <li><a href="#" onClick="$('#shorts-dlg').dialog('open');"
-              title="Lists available keyboard shortcuts.">
-              <span class="ui-icon ui-icon-info"></span>Keyboard Shortcuts</a></li>
-            <li><a href="#" onClick="$('#about-dlg').dialog('open');"><span class="ui-icon ui-icon-info"></span>About</a></li>
-          </ul>
-        </li>
-      </ul>
-
-    </div> <!-- #nav -->
-
-
-    <div id="tabs">
-
-      <ul>
-      	<li><a id="file_name" href="#tabs-1">untitled.rb</a></li>
-      </ul>
-
-      <div id="tabs-1" class="tab-content">
-
-          <input type="hidden" id="save_name" value="untitled.rb">
-          <input type="hidden" id="save_filepath" value="">
-
-          <div id="console_area">
-
-            <textarea id="console" style="width: 100%;" wrap="off" onChange="c=true;" tabindex="1" rows="20" cols="80"></textarea>
-
-          </div> <!-- #console_area -->
-
-          <div id="exec_area">
-
-              <div class="controlgroup" style="height:30px;margin: 10px 0;">
-
-                <a class="button" onClick="cb_exec()" href="#" title="Execute code in SketchUp. (Ctrl/Cmd+R)" accesskey="R"><span class="ui-icon ui-icon-play"></span></a>
-                <a class="button" onClick="cb('undo')" href="#" title="Undo last action in SketchUp. (Ctrl/Cmd+U)" accesskey="U"><span class="ui-icon ui-icon-arrowreturnthick-1-w"></span></a>
-
-              </div> <!-- .controlgroup -->
-
-              <select id="snippets" title="Insert snippets at cursor" accesskey="I" style="vertical-align:middle;margin-left:10px;">
-<option value="" selected="selected" disabled="disabled">Insert at cursor:</option>
-              <optgroup label="Ruby Snippets">
-<option value="(0..10).each { |i|
-  #...
-}">Array loop</option>
-<option value="if bool-expr [then]
-  #...
-elsif bool-expr [then]
-  #...
-else
-  #...
-end">If, then, else</option>
-<option value="unless bool-expr [then]
-  #...
-else
-  #...
-end">Unless, else</option>
-<option value="case target-expr
-  when comparison [, comparison]... [then]
-    #...
-  when comparison [, comparison]... [then]
-    #...
-  #...
-[else
-  body]
-end">Case, when</option>
-<option value="def method_name(arg_list, *list_expr, &block_expr)
-  #...
-end">Define method (function)</option>
-<option value="module Capital_name
-  def self.my_method
-    # ...
-  end
-end
-">Define Module</option>
-<option value="f = File.open(filename)
-f.each { |line|
-  # ...
-}
-f.close">Load from file</option>
-<option value="f = File.open(filename, 'w')
-f.write 'Text'
-  # ...
-f.close">Save to file</option>
-<option value="array = '1.2,3.4,5'.split(',')">Split string</option>
-              </optgroup>
-              <optgroup label="SketchUp Snippets">
-<option value="Sketchup.active_model.entities.add_face [0,0,0],[0,10,0],[0,10,10]">Add face</option>
-<option value="grp = Sketchup.active_model.entities.add_group
-grp.entities.add_line [0,0,0],[50,50,50]">Add group</option>
-<option value="all_faces = sel.grep(Sketchup::Face)">All faces in selection</option>
-<option value="tr = Geom::Transformation.new([10,10,10])
-an_entity.transform!(tr)">Transformation</option>
-<option value="an_entity.is_a? [Sketchup::Face|Edge|Group|ComponentInstance]">Check entity type</option>
-<option value="mod.[find_entity_by_id|find_entity_by_persistent_id]( ... )">Find entities</option>
-<option value="result = UI.messagebox 'Question or Alert', [MB_OK|MB_OKCANCEL|MB_ABORTRETRYCANCEL|MB_YESNOCANCEL|MB_YESNO|MB_RETRYCANCEL|MB_MULTILINE]">Messagebox</option>
-<option value="page = Sketchup.active_model.pages.add('My Page')">Add Scene (Page)</option>
-<option value="filename = UI.[openpanel|savepanel] 'File', 'c:\\', '*.jpg'">Open/save dialog</option>
-<option value="version_as_number = Sketchup.version.to_f">SketchUp version</option>
-<option value="Sketchup.platform == :platform_win ? os = 'windows' : os = 'mac'">Mac or PC (SU14+)</option>
-<option value="dlg_html='<html><head><title></title></head><body><p>Text</p></body></html>'
-dlg = UI::WebDialog.new('My Dialog', true,'MyDialog', 200, 200, 150, 150, true)
-dlg.navigation_buttons_enabled = false
-dlg.set_html( dlg_html )
-dlg.show">Web dialog</option>
-<option value="dlg_html='<html><head><title></title></head><body><p>Text</p></body></html>'
-dlg = UI::HtmlDialog.new( { :dialog_title => 'My Dialog', :width => 200, :height => 200,
-  :style => UI::HtmlDialog::STYLE_DIALOG, :preferences_key => 'MyDialog' } )
-dlg.set_html( dlg_html )
-dlg.show
-dlg.center">Html dialog (SU17+)</option>
-<option value="an_entity.set_attribute 'dictionary_name', 'key', 'value'">Set attribute</option>
-<option value="value = an_entity.get_attribute 'dictionary_name', 'key'">Get attribute</option>
-<option value="mymenu = UI.menu('Plugins').add_submenu('My New Extension')
-mymenu.add_item('My Tool') {
-  #...
-}">Create menu items</option>
-              </optgroup>
-              <optgroup label="HTML Snippets">
-<option value="<!DOCTYPE html>
-<html>
-  <head>
-  <meta http-equiv='content-type' content='text/html; charset=utf-8'>
-  <title></title>
-  </head>
-  <body>
-  </body>
-</html>">Page template</option>
-              </optgroup>
-              </select>
-
-              <select id="lang" tabindex="10" title="Code highlighter language" style="vertical-align:middle;margin-left:10px;">
-                <option value="" disabled="disabled">Language:</option>
-                <option value="none">None</option>
-                <option value="ruby" selected="selected">Ruby</option>
-                <option value="htmlmixed">HTML</option>
-                <option value="javascript">JavaScript</option>
-                <option value="css">CSS</option>
-                <option value="xml">XML</option>
-              </select>
-
-            <span id="running" style="display:none;"><img src="img/loading.gif" alt="running..." title="running..." height="20" width="40" style="margin-left:20px;vertical-align:middle;"></span>
-
-            <!-- <textarea id="results" style="height:100px; width: 100%;" readonly="readonly" tabindex="0" rows="20" cols="80"></textarea> -->
-            <div id="results" style="height:100px; width: 100%; overflow:auto;" tabindex="0" ></div>
-
-          </div> <!-- exec_area -->
-
-      </div> <!-- #tabs-1 -->
-
-    </div> <!-- #tabs -->
-
-    <div id="option-dlg" title="Preferences" style="display:none;">
-
-        <h1>Preferences</h1>
-        <fieldset>
-          <legend>Code Editor</legend>
-          <p>
-           User interface style:&nbsp;&nbsp;<select id="stylesheet">
-            <option value="light" selected="selected">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-          </p>
-          <p>
-           Font size:&nbsp;&nbsp;<select id="fontsize" tabindex="0">
-            <option value="8">8 pt</option>
-            <option value="9">9 pt</option>
-            <option value="10" selected="selected">10 pt</option>
-            <option value="11">11 pt</option>
-            <option value="12">12 pt</option>
-          </select>
-          </p>
-          <p>
-           <input id="indentWithTabs" type="checkbox" value=""> Indent with tabs
-          </p>
-          <p>
-           Indent size:&nbsp;&nbsp;<select id="tabsize" tabindex="1">
-            <option value="2" selected="selected">2 Spaces</option>
-            <option value="4">4 Spaces</option>
-            <option value="8">8 Spaces</option>
-          </select>
-          </p>
-          <p>
-           <input id="smartIndent" type="checkbox" value=""> Smart indenting (language dependent)
-          </p>
-          <p>
-           <input id="linenum" type="checkbox" value="true" checked="checked"> Show line numbers
-          </p>
-          <p>
-           <input id="savebackup" type="checkbox" value="true" checked="checked"> Always save backup file (with BAK ending)
-          </p>
-        </fieldset>
-        <fieldset>
-          <legend>SketchUp Ruby</legend>
-          <p>
-           <input id="doundo" type="checkbox" value="true" checked="checked"> Wrap entire code in single undo
-          </p>
-          <p><b>Add Ruby Search Paths (Advanced):</b><br />
-          Enter any local paths to additional Ruby files or libraries here.
-          Any non-empty fields will be added to the $LOAD_PATH variable before code execution.
-          This enables correct behavior for e.g. "require" statements.</p>
-          <p>Search Path 1: <input id="loadpath1" type="text" style="width:300px;padding:2px 5px;" value="" placeholder="Sample: C:/Ruby186/lib/ruby/1.8" /></p>
-          <p>Search Path 2: <input id="loadpath2" type="text" style="width:300px;padding:2px 5px;" value="" placeholder="Sample: C:/Ruby186/lib/ruby/1.8/i386-mingw32" /></p>
-        </fieldset>
-
-    </div> <!-- #option-dlg -->
-
-    <div id="shorts-dlg" title="Keyboard Shortcuts" style="display:none;">
-
-      <h1>Editor Keyboard Shortcuts</h1>
-      <ul>
-       	<li><strong>Ctrl/Cmd + N</strong> : New</li>
-       	<li><strong>Ctrl/Cmd + O</strong> : Open</li>
-       	<li><strong>Ctrl/Cmd + S</strong> : Save</li>
-       	<li><strong>Ctrl/Cmd + P</strong> : Print Code</li>
-       	<li><strong>Ctrl/Cmd + F4</strong> : Exit Editor</li>
-      </ul>
-      <ul>
-       	<li><strong>Ctrl/Cmd + R</strong> : Run Code</li>
-       	<li><strong>Ctrl/Cmd + U</strong> : Undo Run</li>
-        <li><strong>Ctrl/Cmd + L</strong> : Run (Load) File</li>
-      </ul>
-      <ul>
-        <li><strong>Ctrl/Cmd + Space</strong> : Autocomplete</li>
-        <li><strong>Ctrl/Cmd + Z</strong> : Undo Edit</li>
-       	<li><strong>Tab</strong> : Indent More (selection)</li>
-       	<li><strong>Shift + Tab</strong> : Indent Less (selection)</li>
-        <li><strong>Ctrl/Cmd + Q</strong> : Fold Code</li>
-      </ul>
-      <ul>
-       	<li><strong>Ctrl/Cmd + F</strong> : Search</li>
-       	<li><strong>Alt + F</strong> : Search (persistent)</li>
-       	<li><strong>Ctrl/Cmd + G</strong> : Find next</li>
-       	<li><strong>Shift + Ctrl + G</strong> : Find previous</li>
-       	<li><strong>Shift + Ctrl + F</strong> : Replace</li>
-       	<li><strong>Shift + Ctrl + R</strong> : Replace all</li>
-       	<li><strong>Alt + G</strong> : Jump to line</li>
-      </ul>
-
-    </div> <!-- #about-dlg -->
-
-    <div id="about-dlg" title="About" style="display:none;">
-
-      <img src="img/tb_rubyeditor_128.png" style="width:100px;height:100px;float:right;margin-left:10px;">
-      <h1>SketchUp Ruby Code Editor</h1>
-      <p><b>By: Alexander C. Schreyer (www.alexschreyer.net)</b></p>
-      <p><b>Version: <span id="version"></span></b></p>
-      <p>This code editor allows writing and modifying Ruby scripts directly within SketchUp.
-      These scripts can be used to create geometry, add functionality or
-      add data within the SketchUp 3D modeling environment.</p>
-      <p>THIS SOFTWARE IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED WARRANTIES,
-      INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-      FITNESS FOR A PARTICULAR PURPOSE.</p>
-
-    </div> <!-- #about-dlg -->
-
-  </div>  <!-- #wrap -->
-
+    <!-- Main Editor Script -->
+    <script src="ui.js"></script>
   </body>
 </html>
